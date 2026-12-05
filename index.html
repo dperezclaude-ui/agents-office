@@ -68,7 +68,7 @@ textarea:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 </style>
 <aside class="side">
   <div class="card" id="taskcard"><h2>Задача команде</h2>
-    <label for="tasktext" class="note" style="margin:0">Опишите, что нужно сделать — Клод раздаст агентам</label>
+    <label for="tasktext" class="note" style="margin:0">Опишите, что нужно сделать — Клод Анатольевич раздаст агентам</label>
     <textarea id="tasktext" rows="3" placeholder="Например: придумай 5 названий для компании по мониторингу заводов"></textarea>
     <div class="btns"><button id="sendtask">🎼 Отправить команде</button></div>
     <p class="note" id="taskhint"></p>
@@ -89,7 +89,7 @@ textarea:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 const GIST_DEFAULT = "b892a49fd12198a94690bdda157c53e0";
 const W = 320, H = 240;   // 200 — офис, ниже — улица
 const PEOPLE = {
-  director: {persona:"Клод", name:"Claude · Директор", c:"#d97757", hair:"#e8e2d4", desk:[172,46], inst:"baton", suit:"#3a3550", tie:"#d97757", glasses:1},
+  director: {persona:"Клод Анатольевич", name:"Claude · Директор", c:"#d97757", hair:"#e8e2d4", desk:[172,46], inst:"baton", suit:"#3a3550", tie:"#d97757", glasses:1},
   deepseek: {persona:"Дмитрий Сергеевич", name:"DeepSeek", c:"#4d6bfe", hair:"#2b2b33", desk:[26,44], inst:"drums"},
   kimi:     {persona:"Ксения Михайловна", name:"Kimi", c:"#8f7bff", hair:"#3a2418", desk:[64,44], girl:1, inst:"violin", skirt:"#2e2a4a"},
   qwen:     {persona:"Кузьма Алексеевич", name:"Qwen", c:"#ff7a1a", hair:"#5a3a22", desk:[102,44], inst:"trumpet"},
@@ -103,7 +103,7 @@ const PEOPLE = {
 const ST = {idle:"свободен",queued:"ждёт",working:"работает",done:"готово",error:"ошибка",limit:"лимит",off:"в отпуске"};
 const INST = {drums:"барабанах", violin:"скрипке", trumpet:"трубе", lyre:"лире", guitar:"гитаре", sax:"саксофоне", piano:"пианино", tambourine:"бубне"};
 const PIT = [[24,188],[52,182],[80,179],[120,179],[148,182],[176,188],[186,164],[14,166]], PODIUM = [100,160];
-const PH = {idle:"Офис отдыхает",plan:"Офис работает · Клод составляет план",work:"Офис работает",review:"Офис работает · Клод проверяет",done:"Офис отдыхает · задача выполнена ✅",error:"Офис отдыхает · задача сорвалась"};
+const PH = {idle:"Офис отдыхает",plan:"Офис работает · Клод Анатольевич составляет план",work:"Офис работает",review:"Офис работает · Клод Анатольевич проверяет",done:"Офис отдыхает · задача выполнена ✅",error:"Офис отдыхает · задача сорвалась"};
 // комнаты, двери и места
 const ROOM = {hall:[100,64], lounge:[262,48], kitchen:[236,150], wc:[298,150], meet:[100,166], street:[188,208]};
 const DOOR = {hl:[200,46], hm:[100,124], lk:[236,92], kw:[272,150], mk:[200,160], ent:[188,199]};
@@ -214,7 +214,7 @@ const PRAISE = ["Молодец!","Отличная работа!","Вот эт�
 const PRAISE_HER = ["Умница! 💋","Вы чудо! 💋"];
 const SCOLD = ["Ну что ж ты так?","Это что такое?!","Переделать к обеду!","Я разочарован…"];
 const SCOLD_LIMIT = ["Опять лимит? Отдыхай, но потом наверстаешь!","Лимит?! Кто разрешил устать?"];
-const THANKS = ["Спасибо, Клод!","Рад стараться!","Служу офису!"];
+const THANKS = ["Спасибо, Клод Анатольевич!","Рад стараться!","Служу офису!"];
 const SORRY = ["Исправлюсь…","Больше не повторится…","Виноват…"];
 function visit(k, kind){
   if (visitQueue.some(v=>v.k===k)) return;
@@ -236,7 +236,7 @@ function kissTick(d, dt){
         for (let i=0;i<5;i++) notes.push({star:1, x:him.x-3+Math.random()*6, y:him.y-20, vx:(Math.random()-.5)*12, vy:-10-Math.random()*6, life:1.4+Math.random()*.6});
       } else {
         say(d, pick(st==="limit" ? SCOLD_LIMIT : SCOLD, v.k, Math.floor(nowS()/10)), 4); d.angry = 3.5; him.ashamed = 5;
-        say(him, him.p.girl ? "Простите, Клод…" : pick(SORRY, v.k, Math.floor(nowS()/10), "s"), 4);
+        say(him, him.p.girl ? "Простите, Клод Анатольевич…" : pick(SORRY, v.k, Math.floor(nowS()/10), "s"), 4);
       }
       him.wait = Math.max(him.wait, 4);
       return true;
@@ -668,7 +668,7 @@ requestAnimationFrame(tick);
 const $ = id => document.getElementById(id);
 function esc(s){ return String(s??"").replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
 function renderPanel(){
-  $("phase").textContent = orchestra ? "Офис работает · тяжело всем — играет оркестр, дирижирует Клод"
+  $("phase").textContent = orchestra ? "Офис работает · тяжело всем — играет оркестр, дирижирует Клод Анатольевич"
     : office.phase==="done" && office.approval ? "Офис отдыхает · ждёт вашего «утверждаю»"
     : (PH[office.phase] || "");
   $("phase").style.color = ["plan","work","review"].includes(office.phase) || orchestra ? "#5fd38d" : "";
