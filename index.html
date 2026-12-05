@@ -767,6 +767,34 @@ setInterval(renderPanel, 2000);
 
 
 
+// ---------- отправка боту: из Telegram — сразу, с компьютера — копия + открыть чат с ботом ----------
+const BOT_DEFAULT = "sdavid_claude_bot";
+const botName = () => office.bot || (()=>{ try { return localStorage.getItem("office-bot") || ""; } catch(e){ return ""; } })() || BOT_DEFAULT;
+async function copyText(text){
+  try { await navigator.clipboard.writeText(text); return true; } catch(e){}
+  try { const ta = document.createElement("textarea"); ta.value = text; ta.style.position="fixed"; ta.style.opacity="0"; document.body.appendChild(ta);
+        ta.select(); const ok = document.execCommand("copy"); ta.remove(); return ok; } catch(e){ return false; }
+}
+async function openBot(){
+  const bot = botName(); try { localStorage.setItem("office-bot", bot); } catch(e){}
+  const tg = window.Telegram && window.Telegram.WebApp;
+  if (tg && tg.openTelegramLink){ try { tg.openTelegramLink("https://t.me/" + bot); return; } catch(e){} }
+  if (desk?.childProcess){                                   // приложение Windows: открываем Telegram системой
+    try { await desk.childProcess.exec('start "" "tg://resolve?domain=' + bot + '"'); return; } catch(e){}
+    try { await desk.childProcess.exec('start "" "https://t.me/' + bot + '"'); return; } catch(e){}
+  }
+  const a = document.createElement("a"); a.href = "https://t.me/" + encodeURIComponent(bot); a.target = "_blank"; a.rel = "noopener";
+  document.body.appendChild(a); a.click(); a.remove();
+}
+async function sendToBot(text, btn, hintEl){
+  const ok = await copyText(text);
+  const old = btn.textContent;
+  btn.textContent = ok ? "✅ Скопировано — открываю бота" : "Скопируйте текст ниже";
+  hintEl.textContent = ok ? "Открывается чат с ботом @" + botName() + " — вставьте (Ctrl+V) и отправьте." : "Отправьте боту вручную: " + text;
+  setTimeout(()=> btn.textContent = old, 4000);
+  await openBot();
+}
+
 // ---------- решение Давида: утверждаю / отклоняю / перепроверь ----------
 {
   const tg = window.Telegram && window.Telegram.WebApp;
@@ -776,10 +804,7 @@ setInterval(renderPanel, 2000);
   for (const btn of document.querySelectorAll("#decide button")) btn.onclick = async () => {
     const d = btn.dataset.d;
     if (canSend){ try { tg.sendData(JSON.stringify({decision: d})); return; } catch(e){} }
-    try { await navigator.clipboard.writeText(CMD[d]); $("dechint").textContent = "Скопировано «" + CMD[d] + "» (" + NAME[d] + ") — вставьте в чат с ботом и отправьте."; }
-    catch(e){ $("dechint").textContent = "Отправьте боту: " + CMD[d]; }
-    const bot = office.bot || (()=>{ try { return localStorage.getItem("office-bot") || ""; } catch(e){ return ""; } })();
-    if (bot){ const a = document.createElement("a"); a.href = "https://t.me/" + encodeURIComponent(bot); a.target = "_blank"; a.rel = "noopener"; document.body.appendChild(a); a.click(); a.remove(); }
+    await sendToBot(CMD[d], btn, $("dechint"));
   };
 }
 function renderDecision(){
@@ -799,11 +824,7 @@ function renderDecision(){
     if (!text){ hint("Сначала напишите задачу."); $("tasktext").focus(); return; }
     if (text.length > 3500){ hint("Слишком длинно для Telegram — сократите до 3500 знаков."); return; }
     if (canSend){ try { tg.sendData(JSON.stringify({task: text})); return; } catch(e){ hint("Не получилось отправить: " + e.message); return; } }
-    try { await navigator.clipboard.writeText("/orch " + text); hint("Скопировано: «/orch …». Вставьте в чат с ботом и отправьте."); }
-    catch(e){ hint("Скопируйте вручную: /orch " + text); }
-    const bot = office.bot || (()=>{ try { return localStorage.getItem("office-bot") || ""; } catch(e){ return ""; } })();
-    if (bot){ try { localStorage.setItem("office-bot", bot); } catch(e){}
-      const a = document.createElement("a"); a.href = "https://t.me/" + encodeURIComponent(bot); a.target = "_blank"; a.rel = "noopener"; document.body.appendChild(a); a.click(); a.remove(); }
+    await sendToBot("/orch " + text, $("sendtask"), $("taskhint"));
   };
 }
 
