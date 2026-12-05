@@ -161,7 +161,13 @@ function applyState(k, st, sub){
   if (st === a.rs && (sub||"") === a.sub) return;      // ничего не изменилось
   const prev = a.rs; a.rs = st; a.state = st; a.sub = sub || "";
   if (st === prev) return;
-  if (st === "queued" || st === "working"){ if (!orchestra) goTo(a, deskSeat(a), true); say(a, st==="working" ? short(a.sub, 26) || "работаю…" : "иду…"); }
+  const mate = /^(помогает|перепроверяет за)\s+(\S+)/.exec(a.sub||"");
+  const buddy = mate && Object.values(actors).find(x=>x.k!==k && x.p.persona.split(" ")[1]===mate[2]);
+  if (st === "working" && buddy && !orchestra){            // команда: идёт к столу коллеги помочь или перепроверить
+    goTo(a, [buddy.p.desk[0]+13, buddy.p.desk[1]+10], false);
+    say(a, mate[1]==="помогает" ? "давай помогу 🤝" : "дай-ка проверю 🔎");
+    if (buddy.state!=="working") say(buddy, mate[1]==="помогает" ? "спасибо, выручил! 🙏" : "проверяй, я не против", 4); }
+  else if (st === "queued" || st === "working"){ if (!orchestra) goTo(a, deskSeat(a), true); say(a, st==="working" ? short(a.sub, 26) || "работаю…" : "иду…"); }
   else if (st === "done"){ say(a, "Готово!", 6); a.wait = 9; visit(k, "praise"); }
   else if (st === "error"){ say(a, "Ой, ошибка!", 8); a.wait = 9; visit(k, "scold"); }
   else if (st === "limit"){ goTo(a, rnd(SOFA), true); say(a, "лимит… zzz"); visit(k, "scold"); }
@@ -547,9 +553,10 @@ function demo(){
     [10,()=>{ A("deepseek","done",""); ev(10,"deepseek","готово"); A("codex","working","таблица «было → стало»"); return {}; }],
     [14,()=>{ A("kimi","working","список всех кнопок и подменю",50); ev(14,"kimi","задача тяжёлая — достала скрипку"); return {}; }],
     [20,()=>{ A("codex","working","таблица «было → стало»",60); A("qwen","working","сверка с кодом",55); ev(20,"director","всем тяжело — собирает оркестр"); return {}; }],
-    [32,()=>{ A("kimi","done",""); A("qwen","done",""); ev(32,"kimi","готово"); A("codex","limit","таблица «было → стало»"); ev(32,"codex","лимит"); A("hermes","working","доделывает таблицу за Олеговича"); return {}; }],
-    [38,()=>{ A("hermes","done",""); ev(38,"hermes","готово"); ev(38,"director","проверяет результаты (5)"); return {phase:"review",director:"reviewing"}; }],
-    [43,()=>{ ev(43,"director","ответ готов — ждёт «утверждаю»"); return {phase:"done",director:"waiting_approval",approval:"перенести «Темы» и «Серверы» в «⚙️ Ещё»"}; }],
+    [32,()=>{ A("kimi","done",""); A("qwen","done",""); ev(32,"kimi","готово"); A("codex","limit","таблица «было → стало»"); ev(32,"codex","лимит"); A("hermes","working","помогает Олегович"); return {}; }],
+    [36,()=>{ A("hermes","done",""); ev(36,"hermes","готово"); A("deepseek","working","перепроверяет за Михайловна"); ev(36,"deepseek","перепроверяет работу коллеги: Ксения Михайловна"); return {}; }],
+    [40,()=>{ A("deepseek","done",""); ev(40,"deepseek","коллега молодец"); ev(40,"director","проверяет результаты (5)"); return {phase:"review",director:"reviewing"}; }],
+    [45,()=>{ ev(45,"director","ответ готов — ждёт «утверждаю»"); return {phase:"done",director:"waiting_approval",approval:"перенести «Темы» и «Серверы» в «⚙️ Ещё»"}; }],
     [58,()=>{ ["deepseek","kimi","qwen","hermes","codex"].forEach(k=>A(k,"idle","")); return {phase:"idle",director:"idle",task:"",approval:""}; }]
   ];
   const cur = {};
