@@ -103,7 +103,7 @@ const PEOPLE = {
 const ST = {idle:"свободен",queued:"ждёт",working:"работает",done:"готово",error:"ошибка",limit:"лимит",off:"в отпуске"};
 const INST = {drums:"барабанах", violin:"скрипке", trumpet:"трубе", lyre:"лире", guitar:"гитаре", sax:"саксофоне", piano:"пианино", tambourine:"бубне"};
 const PIT = [[24,188],[52,182],[80,179],[120,179],[148,182],[176,188],[186,164],[14,166]], PODIUM = [100,160];
-const PH = {idle:"Офис отдыхает",plan:"Директор составляет план",work:"Агенты работают",review:"Директор проверяет",done:"Готово",error:"Сбой"};
+const PH = {idle:"Офис отдыхает",plan:"Офис работает · Клод составляет план",work:"Офис работает",review:"Офис работает · Клод проверяет",done:"Офис отдыхает · задача выполнена ✅",error:"Офис отдыхает · задача сорвалась"};
 // комнаты, двери и места
 const ROOM = {hall:[100,64], lounge:[262,48], kitchen:[236,150], wc:[298,150], meet:[100,166], street:[188,208]};
 const DOOR = {hl:[200,46], hm:[100,124], lk:[236,92], kw:[272,150], mk:[200,160], ent:[188,199]};
@@ -668,7 +668,10 @@ requestAnimationFrame(tick);
 const $ = id => document.getElementById(id);
 function esc(s){ return String(s??"").replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
 function renderPanel(){
-  $("phase").textContent = orchestra ? "Тяжело всем — играет оркестр, дирижирует Клод" : (PH[office.phase] || "");
+  $("phase").textContent = orchestra ? "Офис работает · тяжело всем — играет оркестр, дирижирует Клод"
+    : office.phase==="done" && office.approval ? "Офис отдыхает · ждёт вашего «утверждаю»"
+    : (PH[office.phase] || "");
+  $("phase").style.color = ["plan","work","review"].includes(office.phase) || orchestra ? "#5fd38d" : "";
   $("task").innerHTML = office.task ? `Задача: <b>${esc(office.task)}</b>` + (office.approval ? ` · ждёт «утверждаю»: ${esc(office.approval)}` : "") : "Задачи нет — сотрудники гуляют по офису.";
   const rows = [["director", {state: office.director==="idle"?"idle":"working", model:"Claude", sub: {planning:"составляет план",watching:"следит за работой",reviewing:"проверяет",waiting_approval:"ждёт вашего «утверждаю»"}[office.director]||""}]]
     .concat(Object.keys(PEOPLE).filter(k=>k!=="director").map(k=>[k, office.agents[k] || {state: actors[k].state}]));
