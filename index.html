@@ -133,12 +133,20 @@ function route(a, b){ // BFS по комнатам
 }
 function roomAt(x,y){ if (y>=199) return "street"; if (x<200) return y<124?"hall":"meet"; if (y<92) return "lounge"; return x<272?"kitchen":"wc"; }
 const rnd = a => a[Math.floor(Math.random()*a.length)];
+// Синхронность: поведение сотрудников считается от общего времени (часы), а не от случайных чисел,
+// поэтому в Telegram и в приложении на компьютере все ходят одинаково.
+function hash(str){ let h = 2166136261; for (let i=0;i<str.length;i++){ h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h>>>0; }
+function sr(...k){ let x = hash(k.join("|")) || 1; x ^= x<<13; x ^= x>>>17; x ^= x<<5; return ((x>>>0) % 1000003) / 1000003; }
+const pick = (arr, ...k) => arr[Math.floor(sr(...k) * arr.length) % arr.length];
+const SLOT = 11;                                   // раз в 11 секунд каждый решает, куда пойти
+const nowS = () => Date.now()/1000 + clockSkew;
+const slotOf = k => Math.floor((nowS() + hash(k) % SLOT) / SLOT);
 
 // ---------- сотрудники ----------
 const actors = {};
 for (const [k,p] of Object.entries(PEOPLE)){
-  const s = k==="antigravity" ? [300,30] : rnd(SPOTS.lounge.concat(SPOTS.kitchen));
-  actors[k] = {k, p, x:s[0]+Math.random()*6, y:s[1], path:[], state:k==="antigravity"?"off":"idle", sub:"", wait:Math.random()*3,
+  const s = k==="antigravity" ? [300,30] : pick(SPOTS.lounge.concat(SPOTS.kitchen), k, "start");
+  actors[k] = {k, p, x:s[0], y:s[1], slot:null, path:[], state:k==="antigravity"?"off":"idle", sub:"", wait:Math.random()*3,
                sit:false, bubble:"", bubbleT:0, phase:Math.random()*6, at:null, rs:null, blush:0, kissing:null, praised:0, ashamed:0, angry:0, dancing:0};
 }
 let office = {phase:"idle", director:"idle", task:"", agents:{}, events:[], approval:""};
@@ -156,21 +164,25 @@ const APPROVE = [150,158];
 function say(a, text, secs){ a.bubble = text; a.bubbleT = secs || 999; }
 
 const DANCE_SPOTS = [[262,58],[100,165],[150,112]];
-function wander(a){
-  if (a.p.dress && Math.random() < .3){ goTo(a, rnd(DANCE_SPOTS), false); a.toDance = true; a.wait = 12; say(a, "хочется потанцевать 💃", 3); return; }
+function wander(a, slot, init){
+  slot = slot ?? slotOf(a.k);
+  const R1 = (...t) => sr(a.k, slot, ...t);
+  if (!init && a.p.dress && R1("dance") < .3){ goTo(a, pick(DANCE_SPOTS, a.k, slot, "ds"), false); a.toDance = true; a.wait = 12; say(a, "хочется потанцевать 💃", 3); return; }
   const myCar = carOf(a);
-  if (myCar.state==="parked" && Math.random() < (myCar.owner ? .12 : .07) && !kissTarget(a)){        // по делам на машине
-    a.errand = rnd(myCar.owner ? ["в салон красоты","за платьем","на йогу","в кофейню","на встречу с клиентом"] : ERRANDS);
+  if (!init && myCar.state==="parked" && R1("car") < (myCar.owner ? .12 : .07) && !kissTarget(a)){        // по делам на машине
+    a.errandSlot = slot;
+    a.errand = pick(myCar.owner ? ["в салон красоты","за платьем","на йогу","в кофейню","на встречу с клиентом"] : ERRANDS, a.k, slot, "err");
     goTo(a, myCar.door, false); say(a, "поеду " + a.errand + (myCar.suv ? " на своём X-Trail 🚙" : " 🚗"), 4); a.toCar = true; return; }
-  const r = Math.random(); let spot, sit = false;
-  if (r < .12 && !wcBusy) spot = SPOTS.wc[0];
-  else if (r < .45) spot = rnd(SPOTS.lounge);
-  else if (r < .70) spot = rnd(SPOTS.kitchen);
+  const r = R1("spot"); let spot, sit = false;
+  if (r < .12 && (!wcBusy || wcBusy === a.k)) spot = SPOTS.wc[0];
+  else if (r < .45) spot = pick(SPOTS.lounge, a.k, slot, "l");
+  else if (r < .70) spot = pick(SPOTS.kitchen, a.k, slot, "k");
   else if (r < .78) spot = PRINTER;
-  else if (r < .85) spot = rnd(SPOTS.meet);
+  else if (r < .85) spot = pick(SPOTS.meet, a.k, slot, "m");
   else { spot = deskSeat(a); sit = true; }
   if (SEATS.includes(spot)) sit = true;
-  goTo(a, spot, sit); a.wait = 4 + Math.random()*7;
+  goTo(a, spot, sit); a.wait = 0;
+  if (init){ const last = a.path[a.path.length-1]; if (last){ a.x = last[0]; a.y = last[1]; } a.path = []; return; }
   a.bubble = ""; if (SPOT_SAY.has(spot)) say(a, SPOT_SAY.get(spot), 4);
 }
 function kissTarget(a){ return actors.director && actors.director.kissing && actors.director.kissing.k===a.k; }
@@ -191,7 +203,7 @@ function applyState(k, st, sub){
   else if (st === "queued" || st === "working"){ if (!orchestra) goTo(a, deskSeat(a), true); say(a, st==="working" ? short(a.sub, 26) || "работаю…" : "иду…"); }
   else if (st === "done"){ say(a, "Готово!", 6); a.wait = 9; visit(k, "praise"); }
   else if (st === "error"){ say(a, "Ой, ошибка!", 8); a.wait = 9; visit(k, "scold"); }
-  else if (st === "limit"){ goTo(a, rnd(SOFA), true); say(a, "лимит… zzz"); visit(k, "scold"); }
+  else if (st === "limit"){ goTo(a, pick(SOFA, k, "sofa"), true); say(a, "лимит… zzz"); visit(k, "scold"); }
   else if (st === "off"){ goTo(a, [300,30], false); say(a, "в отпуске 🌴"); }
   else if (st === "idle" && prev !== "idle"){ a.wait = 1; a.bubble = ""; }
 }
@@ -217,14 +229,14 @@ function kissTick(d, dt){
       v.done = true; v.t = 2.8;
       const st = him.rs;
       if (v.kind==="praise" && him.p.girl){
-        say(d, rnd(PRAISE_HER), 4); him.blush = 6; say(him, "Ой… спасибо", 5);
+        say(d, pick(PRAISE_HER, v.k, Math.floor(nowS()/10)), 4); him.blush = 6; say(him, "Ой… спасибо", 5);
         for (let i=0;i<7;i++) notes.push({heart:1, x:him.x-3+Math.random()*4, y:him.y-20, vx:(Math.random()-.5)*10, vy:-8-Math.random()*8, life:1.8+Math.random()});
       } else if (v.kind==="praise"){
-        say(d, rnd(PRAISE), 4); him.praised = 5; say(him, rnd(THANKS), 4); d.shake = 1.2;
+        say(d, pick(PRAISE, v.k, Math.floor(nowS()/10)), 4); him.praised = 5; say(him, pick(THANKS, v.k, Math.floor(nowS()/10), "t"), 4); d.shake = 1.2;
         for (let i=0;i<5;i++) notes.push({star:1, x:him.x-3+Math.random()*6, y:him.y-20, vx:(Math.random()-.5)*12, vy:-10-Math.random()*6, life:1.4+Math.random()*.6});
       } else {
-        say(d, rnd(st==="limit" ? SCOLD_LIMIT : SCOLD), 4); d.angry = 3.5; him.ashamed = 5;
-        say(him, him.p.girl ? "Простите, Клод…" : rnd(SORRY), 4);
+        say(d, pick(st==="limit" ? SCOLD_LIMIT : SCOLD, v.k, Math.floor(nowS()/10)), 4); d.angry = 3.5; him.ashamed = 5;
+        say(him, him.p.girl ? "Простите, Клод…" : pick(SORRY, v.k, Math.floor(nowS()/10), "s"), 4);
       }
       him.wait = Math.max(him.wait, 4);
       return true;
@@ -246,7 +258,7 @@ function directorTick(a){
   if (d === "waiting_approval"){ if (a.at !== APPROVE) goTo(a, APPROVE, false); say(a, "Утверждаете?"); return true; }
   if (d === "watching"){ if (a.wait > 0) return true;
     const busy = Object.values(actors).filter(x=>x.k!=="director" && (x.state==="working"||x.state==="queued"));
-    const t = busy.length ? rnd(busy) : null;
+    const t = busy.length ? pick(busy, "patrol", Math.floor(nowS()/5)) : null;
     if (t) goTo(a, [t.p.desk[0]+12, t.p.desk[1]+14], false); a.wait = 5; say(a, "как успехи?", 3); return true; }
   return false;
 }
@@ -578,7 +590,7 @@ function carTick(dt){
       const a = actors[car.driver]; car.driver = null;
       if (a){ a.hidden = false; a.x = car.door[0]; a.y = car.door[1]; a.at = null;
         if (a.state==="queued"||a.state==="working"){ goTo(a, deskSeat(a), true); say(a, "бегу работать!", 3); }
-        else { say(a, a.p.girl ? "я вернулась! ✨" : "вернулся " + (a.errand==="за пиццей"?"с пиццей 🍕":"!"), 4); a.wait = 1; goTo(a, rnd(SPOTS.kitchen), false); } } } }
+        else { say(a, a.p.girl ? "я вернулась! ✨" : "вернулся " + (a.errand==="за пиццей"?"с пиццей 🍕":"!"), 4); a.wait = 1; goTo(a, pick(SPOTS.kitchen, a.k, "back"), false); } } } }
   }
 }
 function drawCar(car,t){
@@ -634,21 +646,22 @@ function tick(now){
     if (a.bubbleT<999){ a.bubbleT-=dt; if (a.bubbleT<=0) a.bubble=""; }
     if (a.toDance){ a.toDance = false; a.dancing = 8; say(a, "💃 танцую!", 8);
       const fans = Object.values(actors).filter(o=>o!==a && !o.hidden && o.state==="idle" && Math.hypot(o.x-a.x,o.y-a.y)<60);
-      if (fans.length) say(rnd(fans), rnd(["браво! 👏","Лина, огонь! 🔥","красиво! ✨"]), 4); }
+      if (fans.length) say(pick(fans, a.k, a.slot, "fan"), pick(["браво! 👏","Лина, огонь! 🔥","красиво! ✨"], a.k, a.slot, "w"), 4); }
     if (a.dancing > 0){ a.dancing -= dt; if (Math.random()<.06) notes.push({x:a.x-4+Math.random()*8, y:a.y-24, vx:(Math.random()-.5)*10, vy:-10, life:1.4, c:"#ffd23f"}); continue; }
     if (a.toCar){ a.toCar = false;
       const car = carOf(a);
-      if (car.state==="parked"){ a.hidden = true; car.driver = a.k; car.state = "out"; car.away = 18 + Math.random()*25; a.bubble = ""; continue; }
+      if (car.state==="parked"){ a.hidden = true; car.driver = a.k; car.state = "out"; car.away = 18 + sr(a.k, a.errandSlot, "away")*25; a.bubble = ""; continue; }
       a.wait = 0; }
     a.wait -= dt;
     if (a.k==="director" && orchestra){ if (a.at!==PODIUM) goTo(a, PODIUM, false); continue; }
     if (a.k==="director" && kissTick(a, dt)) continue;
     if (a.k==="director" && directorTick(a)) continue;
-    if (a.state==="idle" && a.wait<=0) wander(a);
-    if ((a.state==="done"||a.state==="error") && a.wait<=0){ a.state="idle"; goTo(a, rnd(SPOTS.kitchen), false); say(a,"заслужил кофе ☕",4); a.wait=6; }
+    if (a.state==="idle" && a.wait<=0){ const sl = slotOf(a.k); if (sl !== a.slot){ a.slot = sl; wander(a, sl); } }
+    if ((a.state==="done"||a.state==="error") && a.wait<=0){ a.state="idle"; goTo(a, pick(SPOTS.kitchen, a.k, "coffee"), false); say(a,"заслужил кофе ☕",4); a.wait=6; }
   }
   draw(t); requestAnimationFrame(tick);
 }
+for (const a of Object.values(actors)) if (a.k !== "antigravity"){ a.slot = slotOf(a.k); wander(a, a.slot, true); }   // сразу по общему плану
 requestAnimationFrame(tick);
 
 // ---------- табло ----------
@@ -787,7 +800,7 @@ if (WEB){
   if (tg){ try { tg.ready(); tg.expand(); tg.setHeaderColor && tg.setHeaderColor("#1d1726"); tg.setBackgroundColor && tg.setBackgroundColor("#1d1726"); } catch(e){} }
   $("demo").textContent = "▶ Пример"; $("hint").textContent = "Статусы бота обновляются каждые несколько секунд.";
   $("conn").textContent = "подключаюсь…"; poll();
-  setInterval(()=>{ if (document.visibilityState==="visible" && (office.phase!=="idle" || Date.now()%20000<5000)) poll(); }, 5000);
+  setInterval(()=>{ if (document.visibilityState==="visible") poll(); }, 5000);
 }
 (async () => {
   if (!window.claude?.use) return;
@@ -800,7 +813,7 @@ if (WEB){
     document.body.addEventListener("click", async function once(){ document.body.removeEventListener("click", once);
       try{ const st = await d.permissions.request(["full-access","notifications","menu-bar"]); notifOk = st.notifications==="granted"; poll(); }catch(e){} }, {once:true});
     d.permissions.state().then(st=>{ notifOk = st.notifications==="granted"; if (st["full-access"]==="granted") poll(); else $("conn").textContent = "нажмите в окне, чтобы разрешить доступ"; }).catch(()=>{});
-    setInterval(()=>{ if (office.phase==="idle" ? Date.now()%20000<5000 : true) poll(); }, 5000);
+    setInterval(poll, 5000);
   } else if (d?.install){
     const st = await d.install.state().catch(()=>"unavailable");
     if (st==="available" || (st==="installed" && d.install.open)){ const b=$("inst"); b.hidden=false; b.textContent = st==="installed"?"Открыть приложение":"Установить как приложение";
