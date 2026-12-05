@@ -82,16 +82,18 @@ const GIST_DEFAULT = "b892a49fd12198a94690bdda157c53e0";
 const W = 320, H = 240;   // 200 — офис, ниже — улица
 const PEOPLE = {
   director: {persona:"Клим Андреевич", name:"Claude · Директор", c:"#d97757", hair:"#e8e2d4", desk:[172,46], inst:"baton", suit:"#3a3550", tie:"#d97757", glasses:1},
-  deepseek: {persona:"Дмитрий Сергеевич", name:"DeepSeek", c:"#4d6bfe", hair:"#2b2b33", desk:[34,44], inst:"drums"},
-  kimi:     {persona:"Ксения Михайловна", name:"Kimi", c:"#8f7bff", hair:"#3a2418", desk:[80,44], girl:1, inst:"violin", skirt:"#2e2a4a"},
-  qwen:     {persona:"Кузьма Алексеевич", name:"Qwen", c:"#ff7a1a", hair:"#5a3a22", desk:[126,44], inst:"trumpet"},
-  hermes:   {persona:"Герман Егорович", name:"Hermes", c:"#d4a017", hair:"#8a6a3a", desk:[34,96], inst:"lyre", beard:1},
-  codex:    {persona:"Константин Олегович", name:"Codex", c:"#10a37f", hair:"#3a2a1a", desk:[80,96], inst:"guitar"},
-  antigravity:{persona:"Антон Григорьевич", name:"Antigravity", c:"#4285f4", hair:"#c9a36a", desk:[126,96], inst:"guitar"}
+  deepseek: {persona:"Дмитрий Сергеевич", name:"DeepSeek", c:"#4d6bfe", hair:"#2b2b33", desk:[26,44], inst:"drums"},
+  kimi:     {persona:"Ксения Михайловна", name:"Kimi", c:"#8f7bff", hair:"#3a2418", desk:[64,44], girl:1, inst:"violin", skirt:"#2e2a4a"},
+  qwen:     {persona:"Кузьма Алексеевич", name:"Qwen", c:"#ff7a1a", hair:"#5a3a22", desk:[102,44], inst:"trumpet"},
+  hermes:   {persona:"Герман Егорович", name:"Hermes", c:"#d4a017", hair:"#8a6a3a", desk:[26,96], inst:"lyre", beard:1},
+  codex:    {persona:"Константин Олегович", name:"Codex", c:"#10a37f", hair:"#3a2a1a", desk:[64,96], inst:"guitar"},
+  perplexity: {persona:"Пётр Павлович", name:"Perplexity", c:"#20b8cd", hair:"#1f2a30", desk:[140,96], inst:"sax"},
+  notebooklm: {persona:"Наталья Леонидовна", name:"NotebookLM", c:"#e86aa0", hair:"#c98a3a", desk:[140,44], girl:1, inst:"piano", skirt:"#3a2a4a"},
+  antigravity:{persona:"Антон Григорьевич", name:"Antigravity", c:"#4285f4", hair:"#c9a36a", desk:[102,96], inst:"guitar"}
 };
 const ST = {idle:"свободен",queued:"ждёт",working:"работает",done:"готово",error:"ошибка",limit:"лимит",off:"в отпуске"};
-const INST = {drums:"барабаны", violin:"скрипку", trumpet:"трубу", lyre:"лиру", guitar:"гитару"};
-const PIT = [[30,188],[64,182],[100,180],[136,182],[170,188],[186,166]], PODIUM = [100,160];
+const INST = {drums:"барабанах", violin:"скрипке", trumpet:"трубе", lyre:"лире", guitar:"гитаре", sax:"саксофоне", piano:"пианино"};
+const PIT = [[24,188],[52,182],[80,179],[120,179],[148,182],[176,188],[186,164],[14,166]], PODIUM = [100,160];
 const PH = {idle:"Офис отдыхает",plan:"Директор составляет план",work:"Агенты работают",review:"Директор проверяет",done:"Готово",error:"Сбой"};
 // комнаты, двери и места
 const ROOM = {hall:[100,64], lounge:[262,48], kitchen:[236,150], wc:[298,150], meet:[100,166], street:[188,208]};
@@ -394,6 +396,8 @@ function drawInstrument(a,t){
   else if (k==="trumpet"){ R(x,y-13,7,1,"#f1c40f"); R(x+6,y-15,3,5,"#f1c40f"); if (b) R(x+9,y-14,1,3,"#fff2a8"); }
   else if (k==="lyre"){ R(x+4,y-14,1,8,"#d4a017"); R(x+8,y-14,1,8,"#d4a017"); R(x+4,y-14,5,1,"#d4a017"); R(x+5+b,y-12,1,5,"#fff"); }
   else if (k==="guitar"){ R(x-4,y-9,6,5,"#a0522d"); R(x+2,y-11,6,1,"#5a3a22"); R(x-2,y-8,2,2,"#2b1a10"); R(x+1-b,y-9,1,3,p_skin); }
+  else if (k==="sax"){ R(x+3,y-14,2,8,"#e0b23a"); R(x+3,y-7,5,2,"#e0b23a"); R(x+7,y-9,2,3,"#f5d36a"); if (b) R(x+8,y-11,1,1,"#fff2a8"); }
+  else if (k==="piano"){ R(x-9,y-8,18,4,"#1a1424"); R(x-8.5,y-7.5,17,3,"#f4f1ea"); for (let i=0;i<6;i++) R(x-7.5+i*2.8,y-7.5,1.2,1.8,"#1a1424"); R(x-3+b*4,y-8.5,2,1,"#f3c9a4"); }
   else if (k==="baton"){ const ang = Math.sin(t*(3+maxLoad()*2))*1; R(x+4,y-14+Math.round(ang*3),6,1,"#fff"); R(x+4,y-14+Math.round(ang*3),1,1,"#f1c7a1"); }
   if (Math.random() < .02 + a.load*.03) notes.push({x:x+4, y:y-16, vx:(Math.random()-.5)*8, vy:-10-a.load*4, life:1.6, c:a.p.c});
 }
@@ -443,7 +447,7 @@ function draw(t){
   }
   // таблички помещений: тёмная плашка, крупный светлый шрифт, цветная полоска
   const lf = Math.max(12, Math.round(4.6*s)); ctx.font = `700 ${lf}px "Pixelify Sans", monospace`; ctx.textAlign="left"; ctx.textBaseline="middle";
-  [["Рабочий зал",5,5,"#ffcf4a"],["Комната отдыха",205,5,"#5fd3c8"],["Кухня",229,96,"#ff8c5a"],["Туалет",275,108,"#6fc3ff"],
+  [["Рабочий зал",5,110,"#ffcf4a"],["Комната отдыха",205,5,"#5fd3c8"],["Кухня",229,96,"#ff8c5a"],["Туалет",275,108,"#6fc3ff"],
    [orchestra?"Оркестр 🎻":"Переговорная",5,128,"#d99a6a"],["Улица",5,228,"#b6a9c4"]].forEach(([n,x,y,c])=>{
     const tw = ctx.measureText(n).width, pad = Math.round(lf*.45), bh = Math.round(lf*1.5), X = Math.round(x*s), Y = Math.round(y*s);
     ctx.fillStyle = "rgba(20,14,28,.86)"; ctx.fillRect(X, Y, tw+pad*2+4, bh);
