@@ -1,0 +1,650 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Офис агентов</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access", "notifications", "menu-bar"]}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&family=Rubik:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* VOICE: тёплый ночной офис из старой игры — смешно, но всё читается с одного взгляда
+   IDEA: пиксельный офис-«тамагочи», где ИИ-агенты живут как сотрудники
+   PICTURE: вид сверху: рабочий зал, комната отдыха, кухня, туалет, переговорная
+   COLOUR and TYPE: тёмно-сливовые стены, тёплый пол, у каждого агента цвет его компании; Pixelify Sans + Rubik
+   LAYOUT: офис слева большим полотном, справа табло: этап, сотрудники, лента событий */
+:root{color-scheme:dark;--bg:#1d1726;--panel:#2a2236;--line:#40354f;--ink:#f3ecdf;--mute:#b6a9c4;--acc:#ffcf4a;--ok:#5fd38d;--bad:#ff6b6b;--warn:#ffa94d}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Rubik,system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.top{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:14px max(3vw,14px) 6px;app-region:drag}
+.top h1{font:700 30px/1.05 "Pixelify Sans",monospace;margin:0;letter-spacing:.5px}
+.top .phase{font:500 17px "Pixelify Sans",monospace;color:var(--acc)}
+.top .conn{margin-left:auto;font-size:13px;color:var(--mute);app-region:no-drag}
+.wrap{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;padding:8px max(3vw,14px) 20px}
+@media(max-width:900px){.wrap{grid-template-columns:minmax(0,1fr)}}
+.stage{position:relative;background:#120e18;border:3px solid var(--line);border-radius:6px;overflow:hidden;aspect-ratio:320/240}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated}
+.task{margin:10px 2px 0;color:var(--mute);font-size:15px}
+.task b{color:var(--ink);font-weight:500}
+</style>
+<header class="top">
+  <h1>Офис агентов</h1>
+  <span class="phase" id="phase">Офис отдыхает</span>
+  <span class="conn" id="conn">пример</span>
+</header>
+<main class="wrap">
+<section>
+  <div class="stage" id="stage"><canvas id="cv"></canvas></div>
+  <p class="task" id="task">Задачи нет — сотрудники гуляют по офису.</p>
+</section>
+<style>
+.side{display:flex;flex-direction:column;gap:12px}
+.card{background:var(--panel);border:2px solid var(--line);border-radius:6px;padding:12px 14px}
+.card h2{font:700 17px "Pixelify Sans",monospace;margin:0 0 8px}
+.ppl{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.ppl li{display:grid;grid-template-columns:14px 1fr auto;gap:8px;align-items:start}
+.dot{width:12px;height:12px;margin-top:6px;border-radius:2px}
+.nm{font-weight:500;line-height:1.3}.nm small{display:block;color:var(--mute);font-size:13px;font-weight:400}
+.st{font:500 13px "Pixelify Sans",monospace;padding:2px 7px;border-radius:3px;background:#3a3048;white-space:nowrap}
+.st.working,.st.queued{background:#5b4a12;color:var(--acc)}.st.done{background:#1f4a32;color:var(--ok)}
+.st.error{background:#4d2020;color:var(--bad)}.st.limit{background:#4d3317;color:var(--warn)}.st.off{opacity:.6}
+.feed{list-style:none;margin:0;padding:0;max-height:230px;overflow:auto;font-size:14px;display:grid;gap:4px}
+.feed li{color:var(--mute)}.feed b{color:var(--ink);font-weight:500}
+.feed .t{font:13px "Pixelify Sans",monospace;color:var(--acc);margin-right:6px}
+.btns{display:flex;gap:8px;flex-wrap:wrap}
+button,input{font:inherit;font-size:15px;border-radius:5px;border:2px solid var(--line);background:#3a3048;color:var(--ink);min-height:44px;padding:0 14px}
+button{cursor:pointer;font-family:"Pixelify Sans",monospace}button:hover{border-color:var(--acc)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+input{width:100%;margin:6px 0}
+.note{font-size:13px;color:var(--mute);margin:6px 0 0}
+</style>
+<aside class="side">
+  <div class="card"><h2>Сотрудники</h2><ul class="ppl" id="ppl"></ul></div>
+  <div class="card"><h2>Что происходит</h2><ul class="feed" id="feed"><li>Пока тихо.</li></ul></div>
+  <div class="card"><h2>Связь с ботом</h2>
+    <div class="btns"><button id="demo">▶ Показать пример</button><button id="inst" hidden>Установить как приложение</button></div>
+    <label for="gid" class="note">ID секретного gist со статусами</label>
+    <input id="gid" placeholder="например 3f2a…" autocomplete="off">
+    <p class="note" id="hint">Живые статусы приходят в приложении Windows (установка из Claude). В браузере — пример.</p>
+  </div>
+</aside>
+</main>
+
+<script>
+{
+const GIST_DEFAULT = "b892a49fd12198a94690bdda157c53e0";
+const W = 320, H = 240;   // 200 — офис, ниже — улица
+const PEOPLE = {
+  director: {persona:"Клим Андреевич", name:"Claude · Директор", c:"#d97757", hair:"#e8e2d4", desk:[172,46], inst:"baton", suit:"#3a3550", tie:"#d97757", glasses:1},
+  deepseek: {persona:"Дмитрий Сергеевич", name:"DeepSeek", c:"#4d6bfe", hair:"#2b2b33", desk:[34,44], inst:"drums"},
+  kimi:     {persona:"Ксения Михайловна", name:"Kimi", c:"#8f7bff", hair:"#3a2418", desk:[80,44], girl:1, inst:"violin", skirt:"#2e2a4a"},
+  qwen:     {persona:"Кузьма Алексеевич", name:"Qwen", c:"#ff7a1a", hair:"#5a3a22", desk:[126,44], inst:"trumpet"},
+  hermes:   {persona:"Герман Егорович", name:"Hermes", c:"#d4a017", hair:"#8a6a3a", desk:[34,96], inst:"lyre", beard:1},
+  codex:    {persona:"Константин Олегович", name:"Codex", c:"#10a37f", hair:"#3a2a1a", desk:[80,96], inst:"guitar"},
+  antigravity:{persona:"Антон Григорьевич", name:"Antigravity", c:"#4285f4", hair:"#c9a36a", desk:[126,96], inst:"guitar"}
+};
+const ST = {idle:"свободен",queued:"ждёт",working:"работает",done:"готово",error:"ошибка",limit:"лимит",off:"в отпуске"};
+const INST = {drums:"барабаны", violin:"скрипку", trumpet:"трубу", lyre:"лиру", guitar:"гитару"};
+const PIT = [[30,188],[64,182],[100,180],[136,182],[170,188],[186,166]], PODIUM = [100,160];
+const PH = {idle:"Офис отдыхает",plan:"Директор составляет план",work:"Агенты работают",review:"Директор проверяет",done:"Готово",error:"Сбой"};
+// комнаты, двери и места
+const ROOM = {hall:[100,64], lounge:[262,48], kitchen:[236,150], wc:[298,150], meet:[100,166], street:[188,208]};
+const DOOR = {hl:[200,46], hm:[100,124], lk:[236,92], kw:[272,150], mk:[200,160], ent:[188,199]};
+const LINKS = [["hall","hl","lounge"],["hall","hm","meet"],["lounge","lk","kitchen"],["kitchen","kw","wc"],["meet","mk","kitchen"],["meet","ent","street"]];
+// машина у входа: любой свободный сотрудник может уехать по делам и вернуться
+const CAR_PARK = 150, CAR_Y = 222, CAR_DOOR = [158,210];
+const car = {x:CAR_PARK, state:"parked", driver:null, away:0, color:"#c0392b"};
+const ERRANDS = ["в банк","на почту","за пиццей","к клиенту","в налоговую","за запчастями","на завод","за круассанами"];
+const ARMCH = [[219,80],[273,80]], STOOLS = [[214,143],[230,143],[246,143]], PRINTER = [184,118], AQUA = [294,62], COFFEE = [214,113];
+const SPOTS = {lounge:[[222,34],[238,34],[254,34],ARMCH[0],ARMCH[1],AQUA,[300,30]], kitchen:[COFFEE,STOOLS[0],STOOLS[1],STOOLS[2],[232,172],[248,172]],
+               wc:[[298,186]], meet:[[40,170],[150,176],[170,150]], hall:[PRINTER,[60,116],[150,116]]};
+const SOFA = [[222,34],[238,34],[254,34]];
+const SEATS = SOFA.concat(ARMCH, STOOLS, SPOTS.wc);            // где садятся (не за рабочим столом)
+const SPOT_SAY = new Map([[COFFEE,"кофе ☕"],[PRINTER,"печатаю отчёт 🖨"],[AQUA,"смотрю на рыбок 🐟"],[STOOLS[0],"сок у бара 🍹"],[STOOLS[1],"капучино 🍸"],[STOOLS[2],"чай у бара"],[ARMCH[0],"посижу в кресле"],[ARMCH[1],"смотрю ТВ"]]);
+function route(a, b){ // BFS по комнатам
+  if (a === b) return [];
+  const q = [[a,[]]], seen = {[a]:1};
+  while (q.length){ const [r,p] = q.shift();
+    for (const [x,d,y] of LINKS){ for (const [f,t] of [[x,y],[y,x]]) if (f===r && !seen[t]){
+      const np = p.concat([DOOR[d], t]); if (t===b) return np; seen[t]=1; q.push([t,np]); } } }
+  return [];
+}
+function roomAt(x,y){ if (y>=199) return "street"; if (x<200) return y<124?"hall":"meet"; if (y<92) return "lounge"; return x<272?"kitchen":"wc"; }
+const rnd = a => a[Math.floor(Math.random()*a.length)];
+
+// ---------- сотрудники ----------
+const actors = {};
+for (const [k,p] of Object.entries(PEOPLE)){
+  const s = rnd(SPOTS.lounge.concat(SPOTS.kitchen));
+  actors[k] = {k, p, x:s[0]+Math.random()*6, y:s[1], path:[], state:k==="antigravity"?"off":"idle", sub:"", wait:Math.random()*3,
+               sit:false, bubble:"", bubbleT:0, phase:Math.random()*6, at:null, rs:null, blush:0, kissing:null, praised:0, ashamed:0, angry:0};
+}
+let office = {phase:"idle", director:"idle", task:"", agents:{}, events:[], approval:""};
+let wcBusy = null;
+
+function goTo(a, spot, sit){
+  const from = roomAt(a.x,a.y), to = roomAt(spot[0],spot[1]);
+  const pts = route(from,to).filter(v=>typeof v!=="string");
+  a.path = pts.concat([spot]); a.sit = !!sit; a.at = spot;
+  if (wcBusy === a.k && to !== "wc") wcBusy = null;
+  if (to === "wc") wcBusy = a.k;
+}
+function deskSeat(a){ return a.seat || (a.seat = [a.p.desk[0], a.p.desk[1]-3]); }
+const APPROVE = [150,158];
+function say(a, text, secs){ a.bubble = text; a.bubbleT = secs || 999; }
+
+function wander(a){
+  if (car.state==="parked" && Math.random() < .07 && !kissTarget(a)){        // по делам на машине
+    a.errand = rnd(ERRANDS); goTo(a, CAR_DOOR, false); say(a, "поеду " + a.errand + " 🚗", 4); a.toCar = true; return; }
+  const r = Math.random(); let spot, sit = false;
+  if (r < .12 && !wcBusy) spot = SPOTS.wc[0];
+  else if (r < .45) spot = rnd(SPOTS.lounge);
+  else if (r < .70) spot = rnd(SPOTS.kitchen);
+  else if (r < .78) spot = PRINTER;
+  else if (r < .85) spot = rnd(SPOTS.meet);
+  else { spot = deskSeat(a); sit = true; }
+  if (SEATS.includes(spot)) sit = true;
+  goTo(a, spot, sit); a.wait = 4 + Math.random()*7;
+  a.bubble = ""; if (SPOT_SAY.has(spot)) say(a, SPOT_SAY.get(spot), 4);
+}
+function kissTarget(a){ return actors.director && actors.director.kissing && actors.director.kissing.k===a.k; }
+function applyState(k, st, sub){
+  const a = actors[k]; if (!a) return;
+  if (a.hidden || a.toCar){                      // уехал или садится в машину — позовём обратно
+    a.state = st; a.rs = st; a.sub = sub || ""; if (st!=="idle" && st!=="off"){ a.toCar = false; car.away = Math.min(car.away, 1); if (!a.hidden) goTo(a, deskSeat(a), true); } return; }
+  if (st === a.rs && (sub||"") === a.sub) return;      // ничего не изменилось
+  const prev = a.rs; a.rs = st; a.state = st; a.sub = sub || "";
+  if (st === prev) return;
+  if (st === "queued" || st === "working"){ if (!orchestra) goTo(a, deskSeat(a), true); say(a, st==="working" ? short(a.sub, 26) || "работаю…" : "иду…"); }
+  else if (st === "done"){ say(a, "Готово!", 6); a.wait = 9; visit(k, "praise"); }
+  else if (st === "error"){ say(a, "Ой, ошибка!", 8); a.wait = 9; visit(k, "scold"); }
+  else if (st === "limit"){ goTo(a, rnd(SOFA), true); say(a, "лимит… zzz"); visit(k, "scold"); }
+  else if (st === "off"){ goTo(a, [300,30], false); say(a, "в отпуске 🌴"); }
+  else if (st === "idle" && prev !== "idle"){ a.wait = 1; a.bubble = ""; }
+}
+// хорошо сделала работу — Директор целует в щёчку, она смущается
+// Директор обходит сотрудников: хвалит за «готово», ругает за ошибку и лимит.
+// Ксению Михайловну за хорошую работу — целует в щёчку, она смущается.
+const PRAISE = ["Молодец!","Отличная работа!","Вот это я понимаю!","Так держать!","Премию выпишу!"];
+const PRAISE_HER = ["Умница! 💋","Ксения Михайловна, вы чудо! 💋"];
+const SCOLD = ["Ну что ж ты так?","Это что такое?!","Переделать к обеду!","Я разочарован…"];
+const SCOLD_LIMIT = ["Опять лимит? Отдыхай, но потом наверстаешь!","Лимит?! Кто разрешил устать?"];
+const THANKS = ["Спасибо, Клим Андреевич!","Рад стараться!","Служу офису!"];
+const SORRY = ["Исправлюсь…","Больше не повторится…","Виноват…"];
+function visit(k, kind){
+  if (visitQueue.some(v=>v.k===k)) return;
+  if (visitQueue.length < 4) visitQueue.push({k, kind, tries:0});
+}
+function kissTick(d, dt){
+  const v = d.kissing;
+  if (v){
+    const him = actors[v.k];
+    if (!v.done){
+      if (Math.hypot(him.x+7-d.x, him.y+1-d.y) > 10 && v.tries++ < 2){ goTo(d, [him.x+7, him.y+1], false); return true; }  // догоняем
+      v.done = true; v.t = 2.8;
+      const st = him.rs;
+      if (v.kind==="praise" && him.p.girl){
+        say(d, rnd(PRAISE_HER), 4); him.blush = 6; say(him, "Ой… спасибо", 5);
+        for (let i=0;i<7;i++) notes.push({heart:1, x:him.x-3+Math.random()*4, y:him.y-20, vx:(Math.random()-.5)*10, vy:-8-Math.random()*8, life:1.8+Math.random()});
+      } else if (v.kind==="praise"){
+        say(d, rnd(PRAISE), 4); him.praised = 5; say(him, rnd(THANKS), 4); d.shake = 1.2;
+        for (let i=0;i<5;i++) notes.push({star:1, x:him.x-3+Math.random()*6, y:him.y-20, vx:(Math.random()-.5)*12, vy:-10-Math.random()*6, life:1.4+Math.random()*.6});
+      } else {
+        say(d, rnd(st==="limit" ? SCOLD_LIMIT : SCOLD), 4); d.angry = 3.5; him.ashamed = 5;
+        say(him, him.p.girl ? "Простите, Клим Андреевич…" : rnd(SORRY), 4);
+      }
+      him.wait = Math.max(him.wait, 4);
+      return true;
+    }
+    v.t -= dt; if (v.t > 0) return true;
+    d.kissing = null; d.wait = 1; return false;
+  }
+  if (!visitQueue.length || office.director==="waiting_approval" || office.director==="reviewing" || office.director==="planning") return false;
+  const nx = visitQueue[0], him = actors[nx.k];
+  if (!him){ visitQueue.shift(); return false; }
+  if (him.path.length || him.hidden || him.toCar) return false;            // подождём, пока дойдёт или вернётся
+  visitQueue.shift(); d.kissing = nx; goTo(d, [him.x+7, him.y+1], false); say(d, "", 0);
+  return true;
+}
+function directorTick(a){
+  const d = office.director;
+  if (d === "planning"){ if (a.at !== deskSeat(a)) goTo(a, deskSeat(a), true); say(a, "составляю план…"); return true; }
+  if (d === "reviewing"){ if (a.at !== deskSeat(a)) goTo(a, deskSeat(a), true); say(a, "проверяю 🔍"); return true; }
+  if (d === "waiting_approval"){ if (a.at !== APPROVE) goTo(a, APPROVE, false); say(a, "Утверждаете?"); return true; }
+  if (d === "watching"){ if (a.wait > 0) return true;
+    const busy = Object.values(actors).filter(x=>x.k!=="director" && (x.state==="working"||x.state==="queued"));
+    const t = busy.length ? rnd(busy) : null;
+    if (t) goTo(a, [t.p.desk[0]+12, t.p.desk[1]+14], false); a.wait = 5; say(a, "как успехи?", 3); return true; }
+  return false;
+}
+// нагрузка: 0 легко … 3 очень тяжело (по времени работы и переделкам)
+function loadOf(k){
+  const r = office.agents[k]; if (!r || r.state!=="working" || !r.since) return 0;
+  const e = Date.now()/1000 - r.since + clockSkew;
+  return Math.min(3, (e<20?0:e<45?1:e<90?2:3) + (office.round||0));
+}
+let clockSkew = 0;
+function moodOf(a){
+  if (a.blush>0) return "shy";
+  if (a.angry>0) return "angry";
+  if (a.ashamed>0) return "sad";
+  if (a.praised>0) return "proud";
+  if (a.k==="director") return a.kissing ? "happy" : office.director==="waiting_approval"?"hope":orchestra?"proud":office.director==="reviewing"?"think":"calm";
+  if (a.state==="working") return ["focus","focus","sweat","panic"][a.load];
+  return {queued:"focus",done:"happy",error:"sad",limit:"sleep",off:"chill"}[a.state] || (a.coffee?"happy":"calm");
+}
+const FACE = {calm:"🙂",focus:"🤔",sweat:"😰",panic:"😵‍💫",happy:"😄",sad:"😟",sleep:"😴",chill:"😎",hope:"🙏",proud:"😌",think:"🧐",shy:"☺️",angry:"😠"};
+let orchestra = false, notes = [], visitQueue = [];
+const short = (s,n) => { s = String(s||""); return s.length>n ? s.slice(0,n-1)+"…" : s; };
+
+// ---------- рисование ----------
+const cv = document.getElementById("cv"), ctx = cv.getContext("2d");
+// рисуем сразу в пикселях экрана: Q — экранных пикселей на клетку офиса, U — на «тонкий» пиксель фигурки
+let Q = 3, U = 1.2;
+const off = document.createElement("canvas"); const g = off.getContext("2d");
+function R(x,y,w,h,c){ g.fillStyle = c; const X=Math.round(x*Q), Y=Math.round(y*Q); g.fillRect(X,Y,Math.round((x+w)*Q)-X,Math.round((y+h)*Q)-Y); }
+// фигурка в тонких пикселях: (fx,fy) от ступней, с тёмным контуром
+let FX = 0, FY = 0, PASS = 0;
+function F(fx,fy,fw,fh,c){ const bx = FX*Q, by = FY*Q;
+  const X = Math.round(bx+fx*U), Y = Math.round(by+fy*U), X2 = Math.round(bx+(fx+fw)*U), Y2 = Math.round(by+(fy+fh)*U);
+  if (PASS===0){ if (c){ const o = Math.max(1, Math.round(U)); g.fillStyle="#1a1424"; g.fillRect(X-o,Y-o,X2-X+2*o,Y2-Y+2*o); } }
+  else { g.fillStyle=c; g.fillRect(X,Y,X2-X,Y2-Y); } }
+function drawRooms(t){
+  for (let y=0;y<124;y+=8) for (let x=0;x<200;x+=8) R(x,y,8,8,(x+y)%16?"#b98e5c":"#b3875a");      // зал: паркет
+  R(200,0,120,92,"#2f6f73"); for (let y=4;y<92;y+=8) for (let x=204;x<320;x+=16) R(x+(y%16?8:0),y,2,2,"#2a6266"); // ковёр
+  for (let y=92;y<200;y+=8) for (let x=200;x<272;x+=8) R(x,y,8,8,((x+y)/8)%2?"#e9e1cf":"#cfc5ae"); // кухня
+  for (let y=92;y<200;y+=6) for (let x=272;x<320;x+=6) R(x,y,6,6,((x+y)/6)%2?"#bfe0ea":"#a9d2df"); // туалет
+  for (let y=124;y<200;y+=8) for (let x=0;x<200;x+=8) R(x,y,8,8,(x+y)%16?"#7a5236":"#744e33"); // переговорная
+  const wall = "#3b2f52";
+  // улица: тротуар, дорога с разметкой, фонари, деревья
+  R(0,200,320,12,"#9a96a3"); for (let x=0;x<320;x+=10) R(x,200,1,12,"#8a8693");
+  R(0,212,320,28,"#3a3942"); R(0,212,320,1,"#d8d4df");
+  for (let x=-((t*0)%20);x<320;x+=20) R(x+4,225.5,10,1,"#f3e9b5");
+  for (const lx of [30,110,250,300]){ R(lx,201,2,9,"#2a2833"); R(lx-1,199,4,2,"#2a2833"); R(lx-.5,199.5,3,1,(Math.floor(t*.5)%7)?"#ffe59a":"#fff6cc"); }
+  for (const tx of [70,214,280]){ R(tx,206,1,5,"#5a3a24"); R(tx-4,200,9,7,"#2f7a3a"); R(tx-3,199.5,7,2,"#3f9a4c"); }
+  R(0,0,320,3,wall); R(0,197,180,3,wall); R(196,197,124,3,wall); R(0,0,3,200,wall); R(317,0,3,200,wall);
+  R(180,197,16,3,"#8a6a4a"); R(181,197.5,14,.5,"#b08a62");          // порог у входа
+  R(176,190,24,3,"#1a1424"); R(177,190.5,22,2,"#ffd23f");          // табличка «Офис»
+  R(199,0,3,38,wall); R(199,54,3,98,wall); R(199,168,3,32,wall);            // стена зала/отдыха/кухни
+  R(0,123,92,3,wall); R(108,123,92,3,wall);                                  // зал / переговорная
+  R(200,91,28,3,wall); R(244,91,76,3,wall);                                  // отдых / кухня
+  R(271,92,3,50,wall); R(271,158,3,42,wall);                                 // кухня / туалет
+  // отдых: диван, телевизор, окно, аквариум, два кресла, растение
+  R(212,16,56,20,"#1a1424"); R(213,17,54,7,"#7d3c98"); R(213,23,54,11,"#9b59b6"); R(213,23,54,1,"#b57bcc"); R(213,17,4,17,"#6c2f86"); R(263,17,4,17,"#6c2f86");
+  R(284,3,30,6,"#1a1424"); R(285,4,28,4,"#9fd3ff"); R(298,4,1,4,"#1a1424");
+  R(231,64,28,11,"#1a1424"); R(232,65,26,7,"#22222e"); R(233,66,24,5,(Math.floor(t*1.5)%2)?"#5ad1ff":"#7ee0ff"); R(242,72,6,2,"#33334a");
+  // аквариум с рыбками
+  R(279,33,32,19,"#1a1424"); R(280,34,30,15,"#2a8bd0"); R(280,34,30,3,"#6cc4f5"); R(280,46,30,3,"#e0c27a"); R(280,49,30,2,"#5a4a3a");
+  R(283,40,1,6,"#2e9e5b"); R(285,42,1,4,"#3cbf6e"); R(305,41,1,5,"#2e9e5b");
+  for (let i=0;i<3;i++){ const fx = 282 + ((t*(6+i*3) + i*9) % 26), fy = 38 + i*3 + Math.sin(t*2+i)*1; const right = Math.floor((t*(6+i*3)+i*9)/26)%2===0;
+    const X = right ? fx : 307-(fx-282); R(X,fy,3,2,["#ff8c2a","#ffd23f","#ff5d73"][i]); R(right?X-1:X+3,fy,1,2,["#ff8c2a","#ffd23f","#ff5d73"][i]); }
+  if (Math.floor(t*2)%3===0) R(300,36+((t*4)%8),1,1,"#ffffff");
+  // кресла (2 шт.)
+  for (const [cx,cy] of ARMCH){ R(cx-7,cy-12,14,13,"#1a1424"); R(cx-6,cy-11,12,5,"#c0603a"); R(cx-6,cy-6,12,6,"#d9774c"); R(cx-6,cy-11,2,11,"#a84f2f"); R(cx+4,cy-11,2,11,"#a84f2f"); }
+  R(303,76,10,12,"#1a1424"); R(304,80,8,7,"#8e5b3a"); R(305,72,6,6,"#3c8d3c"); R(306,70,4,4,"#58b058");
+  // кухня: кофемашина, холодильник, барная стойка с табуретами, стол
+  R(204,96,24,12,"#1a1424"); R(205,97,22,10,"#3d3d48"); R(207,98,8,6,"#22222a"); R(209,103,4,3,"#ffffff"); R(217,99,3,2,"#e74c3c"); R(221,99,3,2,(Math.floor(t)%2)?"#5fd38d":"#2d6a46");
+  if (Math.floor(t*3)%2) { R(210,100-((t*5)%3),1,1,"#ffffff"); R(212,99-((t*4)%3),1,1,"#ffffff"); }
+  R(249,95,18,18,"#1a1424"); R(250,96,16,16,"#e8eef0"); R(250,103,16,1,"#b9c4c8"); R(264,98,1,3,"#9aa6aa");
+  R(205,126,62,9,"#1a1424"); R(206,127,60,3,"#a5743f"); R(206,130,60,4,"#7a522c"); R(206,127,60,1,"#c99460");
+  R(224,123,4,4,"#ffd23f"); R(240,122,3,5,"#5fd38d"); R(256,123,4,4,"#ffffff");
+  for (const [sx,sy] of STOOLS){ R(sx-3,sy-1,6,3,"#1a1424"); R(sx-2.5,sy-.5,5,2,"#c0392b"); }
+  R(225,155,34,12,"#1a1424"); R(226,156,32,10,"#8e6e4e"); R(226,156,32,1,"#a9886a");
+  // туалет
+  R(291,175,14,16,"#1a1424"); R(292,180,12,10,"#fff"); R(294,176,8,4,"#e6eef2"); R(276,96,40,4,"#7fb3c8");
+  // принтер в рабочем зале
+  R(176,98,18,13,"#1a1424"); R(177,99,16,11,"#dfe3ea"); R(177,103,16,2,"#9aa3b0"); R(179,96,12,3,"#ffffff");
+  R(190,100,2,1,(Math.floor(t*2)%2)?"#5fd38d":"#1f4a32");
+  const printing = Object.values(actors).some(a=>a.at===PRINTER && !a.path.length);
+  if (printing){ const pl = (t*3)%4; R(180,105+pl,10,3,"#ffffff"); R(181,106+pl,6,.5,"#9aa3b0"); }
+  // переговорная: доска, стол
+  R(40,130,120,22,"#f4f1ea"); R(40,130,120,2,"#999"); if (!orchestra) R(60,166,80,14,"#5a3a24");
+}
+function drawDesk(x,y,on,glow){
+  R(x-12,y-2,24,9,"#1a1424"); R(x-11.67,y-1.67,23.33,8.33,"#7a5434"); R(x-11.67,y-1.67,23.33,1.67,"#9a7048");
+  R(x-11,y+5.5,1.33,2,"#4a3020"); R(x+9.67,y+5.5,1.33,2,"#4a3020");
+  R(x-5.33,y-8.33,10.67,7,"#1a1424"); R(x-5,y-8,10,6.33,"#33334a");
+  R(x-4.33,y-7.33,8.67,5,on ? (glow?"#b6f0ff":"#6fd0f4") : "#202030");
+  if (on){ R(x-3.67,y-6.67,4,.67,"#ffffff"); R(x-3.67,y-5.33,6,.67,"#e8fbff"); }
+  R(x-1,y-1.67,2,.67,"#33334a"); R(x-4,y+.67,8,1.33,"#d8d8e0"); R(x+5,y+.67,2,1.33,"#c8c8d0");
+}
+function drawPerson(a,t){
+  const {x,y} = a, p = a.p, moving = a.path.length>0, m = a.mood;
+  const step = moving ? Math.floor(t*8 + a.phase)%2 : 0;
+  const typing = a.sit && a.state==="working" && !moving;
+  const arm = typing ? (Math.floor(t*10+a.phase)%2) : 0;
+  const skin = "#f3c9a4", skinD = "#d9a57e", pants = p.suit || "#2f3046";
+  R(x-5,y-.67,10,1.67,"rgba(0,0,0,.28)");
+  FX = x; FY = y;
+  for (PASS=0; PASS<2; PASS++){
+    const atDesk = a.sit && a.at === deskSeat(a) && !moving;
+    if (a.sit && !atDesk && !moving){                       // сидит: короткие согнутые ноги и туфли
+      if (p.girl){ F(-5,-14,3,8,skin); F(2,-14,3,8,skin); } else { F(-6,-15,5,9,pants); F(1,-15,5,9,pants); }
+      F(-7,-7,6,3,"#1f1a2a"); F(1,-7,6,3,"#1f1a2a");
+    } else if (!atDesk){
+      if (p.girl){ F(-5,-14+step,3,11,skin); F(2,-14+(1-step),3,11,skin); }
+      else { F(-6,-15,5,12-step,pants); F(1,-15,5,12-(1-step),pants); }
+      F(-7,-3-step,6,3,"#1f1a2a"); F(1,-3-(1-step),6,3,"#1f1a2a");
+    }
+    if (p.girl) F(-9,-22,18,9,p.skirt);
+    F(-8,-34,16,19, p.suit || p.c);                         // туловище
+    F(-11,-33+arm,3,14,p.suit || p.c); F(8,-33+(typing?1-arm:0),3,14,p.suit || p.c);   // руки
+    F(-11,-20+arm,3,3,skin); F(8,-20+(typing?1-arm:0),3,3,skin);                      // кисти
+    F(-2,-37,4,3,skin);                                      // шея
+    F(-7,-51,14,14,skin);                                    // голова
+    if (p.girl){ F(-9,-53,18,6,p.hair); F(-9,-49,4,17,p.hair); F(5,-49,4,17,p.hair); }
+    else { F(-8,-53,16,5,p.hair); F(-8,-49,2,4,p.hair); F(6,-49,2,4,p.hair); }
+  }
+  PASS = 1;
+  // детали одежды
+  F(6,-34,2,19,"rgba(0,0,0,.18)");                          // тень справа
+  if (p.suit){ F(-6,-34,12,19,p.c); F(-3,-34,6,4,"#ffffff"); F(-1,-31,2,9,p.tie); F(-8,-34,3,12,p.suit); F(5,-34,3,12,p.suit); }
+  else if (p.girl){ F(-3,-34,6,3,"#ffffff"); F(-8,-22,16,1,"rgba(0,0,0,.25)"); }
+  else { F(-3,-34,6,3,"#ffffff"); F(-1,-31,2,1,"rgba(0,0,0,.3)"); F(-1,-27,2,1,"rgba(0,0,0,.3)"); }
+  F(4,-51,3,14,skinD); F(-7,-38,14,1,skinD);               // тень лица
+  // глаза и брови по настроению
+  const ey = -45;
+  if (m==="sleep" || m==="shy"){ F(-5,ey+1,4,1,"#2a1a1a"); F(1,ey+1,4,1,"#2a1a1a"); }
+  else {
+    F(-5,ey-1,4,3,"#ffffff"); F(1,ey-1,4,3,"#ffffff");
+    const look = a.sit ? 0 : (Math.floor(t*.7+a.phase)%3)-1;
+    F(-4+look+ (look<0?0:1),ey-1,2,3,"#2a1a1a"); F(2+look+(look<0?0:1),ey-1,2,3,"#2a1a1a");
+    if (m==="panic"){ F(-5,ey-1,4,1,"#ffffff"); F(1,ey-1,4,1,"#ffffff"); }
+  }
+  if (p.glasses){ F(-6,ey-2,6,1,"#1a1424"); F(0,ey-2,6,1,"#1a1424"); F(-6,ey+2,6,1,"#1a1424"); F(0,ey+2,6,1,"#1a1424"); }
+  if (m==="angry"){ F(-5,ey-4,2,1,"#2a1a1a"); F(-3,ey-3,2,1,"#2a1a1a"); F(1,ey-3,2,1,"#2a1a1a"); F(3,ey-4,2,1,"#2a1a1a"); }
+  else { const bw = m==="sad"||m==="sweat"||m==="panic" ? 1 : 0; F(-5,ey-3-bw,4,1,p.hair); F(1,ey-3+bw,4,1,p.hair); }
+  if (a.angry>0){ const w = Math.floor(t*8)%2*2; F(8,-46-w,3,10,p.suit||p.c); F(9,-50-w,1,4,skin); }        // грозит пальцем
+  if (a.shake>0){ const w = Math.floor(t*10)%2; F(10,-22+w,4,3,skin); }                                   // жмёт руку
+  if (p.beard) F(-6,-41,12,4,p.hair);
+  // рот
+  const mo = "#8a2f2f";
+  if (m==="happy"||m==="proud"||m==="chill"){ F(-3,-40,6,1,mo); F(-4,-41,1,1,mo); F(3,-41,1,1,mo); F(-2,-39,4,1,"#c4545a"); }
+  else if (m==="shy"){ F(-2,-40,4,1,mo); F(-3,-41,1,1,mo); F(2,-41,1,1,mo); }
+  else if (m==="angry"){ F(-3,-40,6,1,mo); F(-3,-41,1,1,mo); F(2,-41,1,1,mo); }
+  else if (m==="sad"||m==="sweat"){ F(-2,-41,4,1,mo); F(-3,-40,1,1,mo); F(2,-40,1,1,mo); }
+  else if (m==="panic"){ F(-2,-41,4,3,mo); }
+  else if (m==="sleep"){ F(-1,-40,2,2,mo); }
+  else if (m==="hope"){ F(-1,-41,2,2,mo); }
+  else F(-2,-40,4,1,mo);
+  // румянец
+  if (a.blush>0 || m==="shy"){ F(-7,-43,4,2,"#ff7a9a"); F(3,-43,4,2,"#ff7a9a"); }
+  else if (m==="happy" && p.girl){ F(-6,-42,2,1,"#f7a0b0"); F(4,-42,2,1,"#f7a0b0"); }
+  if (m==="sweat"||m==="panic"){ const d = Math.floor(t*4+a.phase)%3; F(7,-50+d*2,2,3,"#6fd3ff"); }
+  if (m==="sad") F(-6,-43,1,3,"#6fd3ff");
+  if (a.playing) drawInstrument(a,t);
+}
+function drawInstrument(a,t){
+  const {x,y} = a, sp = 4 + a.load*4, b = Math.floor(t*sp + a.phase)%2, k = a.p.inst;
+  if (k==="drums"){ R(x-9,y-6,7,5,"#c0392b"); R(x+3,y-6,7,5,"#c0392b"); R(x-9,y-6,7,1,"#eee"); R(x+3,y-6,7,1,"#eee");
+    R(x-6,y-9-b*2,1,4,"#d9b37a"); R(x+5,y-7-(1-b)*2,1,4,"#d9b37a"); }
+  else if (k==="violin"){ R(x+3,y-12,4,6,"#8e4b1f"); R(x+4,y-15,1,3,"#3a2010"); R(x-3+b*3,y-14,7,1,"#e8d9b0"); }
+  else if (k==="trumpet"){ R(x,y-13,7,1,"#f1c40f"); R(x+6,y-15,3,5,"#f1c40f"); if (b) R(x+9,y-14,1,3,"#fff2a8"); }
+  else if (k==="lyre"){ R(x+4,y-14,1,8,"#d4a017"); R(x+8,y-14,1,8,"#d4a017"); R(x+4,y-14,5,1,"#d4a017"); R(x+5+b,y-12,1,5,"#fff"); }
+  else if (k==="guitar"){ R(x-4,y-9,6,5,"#a0522d"); R(x+2,y-11,6,1,"#5a3a22"); R(x-2,y-8,2,2,"#2b1a10"); R(x+1-b,y-9,1,3,p_skin); }
+  else if (k==="baton"){ const ang = Math.sin(t*(3+maxLoad()*2))*1; R(x+4,y-14+Math.round(ang*3),6,1,"#fff"); R(x+4,y-14+Math.round(ang*3),1,1,"#f1c7a1"); }
+  if (Math.random() < .02 + a.load*.03) notes.push({x:x+4, y:y-16, vx:(Math.random()-.5)*8, vy:-10-a.load*4, life:1.6, c:a.p.c});
+}
+const p_skin = "#f1c7a1";
+function maxLoad(){ return Math.max(0,...Object.values(actors).filter(a=>a.k!=="director").map(a=>a.load||0)); }
+function draw(t){
+  const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio||1;
+  const cw = Math.max(1,Math.round(r.width*dpr)), ch = Math.max(1,Math.round(r.height*dpr));
+  if (cv.width!==cw||cv.height!==ch){ cv.width=cw; cv.height=ch; }
+  if (off.width!==cw||off.height!==ch){ off.width=cw; off.height=ch; }
+  Q = cw/W; U = Q*0.42;          // фигурки крупнее (≈1,25×) и в полном разрешении экрана
+  g.imageSmoothingEnabled = false;
+  drawRooms(t);
+  const items = [];
+  for (const a of Object.values(actors)) if (!a.hidden) items.push({y:a.y, f:()=>drawPerson(a,t)});
+  items.push({y:CAR_Y+4, f:()=>drawCar(t)});
+  for (const a of Object.values(actors)){ const [dx,dy]=a.p.desk, on = a.state==="working"||a.state==="queued"||(a.k==="director"&&office.director!=="idle");
+    items.push({y:dy+3, f:()=>drawDesk(dx,dy,on, Math.floor(t*3)%2)}); }
+  if (orchestra){ for (const [sx,sy] of PIT) R(sx-5,sy-2,10,3,"#3b2f52"); R(PODIUM[0]-7,PODIUM[1]-1,14,4,"#8e1f3a"); }
+  items.sort((a,b)=>a.y-b.y).forEach(i=>i.f());
+  for (const n of notes){ const al = Math.max(0,Math.min(1,n.life)); g.globalAlpha = al;
+    if (n.star){ R(n.x+.67,n.y,1,2,"#ffd93b"); R(n.x,n.y+.67,2.33,.67,"#ffd93b"); }
+    else if (n.heart){ R(n.x,n.y,1,1,"#ff4f7b"); R(n.x+1.33,n.y,1,1,"#ff4f7b"); R(n.x-.33,n.y+.67,3,1,"#ff4f7b"); R(n.x+.33,n.y+1.67,1.67,.67,"#ff4f7b"); }
+    else { R(n.x,n.y,2,2,n.c); R(n.x+1.33,n.y-4,.67,4,n.c); R(n.x+1.33,n.y-4,2,.67,n.c); }
+    g.globalAlpha = 1; }
+  if (wcBusy){ R(276,140,6,6,"#e74c3c"); }
+  ctx.drawImage(off,0,0);
+  const s = cw/W;
+  ctx.textAlign = "center"; ctx.textBaseline = "bottom";
+  const fs = Math.max(10, Math.round(3.6*s));
+  for (const a of Object.values(actors)){
+    if (a.hidden) continue;
+    const px = a.x*s; let py = (a.y-23.5)*s; const flip = a.y < 26;
+    if (flip) py = (a.y+13)*s + fs;
+    else if (a.k==="director" && a.kissing && a.kissing.done) py -= (fs+12)*2;   // не заслонять смущённую коллегу
+    ctx.font = `500 ${fs}px "Pixelify Sans", monospace`;
+    const label = FACE[a.mood] + " " + a.p.persona.split(" ")[1];
+    ctx.fillStyle = "rgba(20,14,28,.75)"; const lw = ctx.measureText(label).width+8;
+    ctx.fillRect(px-lw/2, py-fs-2, lw, fs+4); ctx.fillStyle = "#f3ecdf"; ctx.fillText(label, px, py+1);
+    if (a.bubble){
+      ctx.font = `500 ${fs}px Rubik, sans-serif`;
+      const bw = ctx.measureText(a.bubble).width+12, by = flip ? py+fs+10 : py-fs-8;
+      const col = a.state==="error"?"#ffd6d6":a.state==="limit"?"#ffe3c2":a.state==="done"?"#d4f7e1":"#fff8e1";
+      ctx.fillStyle = col; ctx.fillRect(px-bw/2, by-fs-6, bw, fs+8);
+      ctx.fillStyle = "#1d1726"; ctx.fillText(a.bubble, px, by);
+    }
+  }
+  // таблички помещений: тёмная плашка, крупный светлый шрифт, цветная полоска
+  const lf = Math.max(12, Math.round(4.6*s)); ctx.font = `700 ${lf}px "Pixelify Sans", monospace`; ctx.textAlign="left"; ctx.textBaseline="middle";
+  [["Рабочий зал",5,5,"#ffcf4a"],["Комната отдыха",205,5,"#5fd3c8"],["Кухня",229,96,"#ff8c5a"],["Туалет",275,108,"#6fc3ff"],
+   [orchestra?"Оркестр 🎻":"Переговорная",5,128,"#d99a6a"],["Улица",5,228,"#b6a9c4"]].forEach(([n,x,y,c])=>{
+    const tw = ctx.measureText(n).width, pad = Math.round(lf*.45), bh = Math.round(lf*1.5), X = Math.round(x*s), Y = Math.round(y*s);
+    ctx.fillStyle = "rgba(20,14,28,.86)"; ctx.fillRect(X, Y, tw+pad*2+4, bh);
+    ctx.fillStyle = c; ctx.fillRect(X, Y, 4, bh);
+    ctx.fillStyle = "#f3ecdf"; ctx.fillText(n, X+4+pad, Y+bh/2+1); });
+  ctx.textBaseline = "bottom";
+  if (office.task){ ctx.fillStyle="#1d1726"; ctx.font=`500 ${Math.max(10,Math.round(3*s))}px Rubik,sans-serif`; ctx.textAlign="center";
+    ctx.fillText(short(office.task,48), 100*s, 146*s); }
+}
+function carTick(dt){
+  if (car.state==="out"){ car.x += 60*dt; if (car.x > W+30){ car.state = "away"; } }
+  else if (car.state==="away"){ car.away -= dt; if (car.away <= 0){ car.state = "in"; car.x = -40; } }
+  else if (car.state==="in"){ car.x = Math.min(CAR_PARK, car.x + 60*dt); if (car.x >= CAR_PARK){ car.state = "parked";
+      const a = actors[car.driver]; car.driver = null;
+      if (a){ a.hidden = false; a.x = CAR_DOOR[0]; a.y = CAR_DOOR[1]; a.at = null;
+        if (a.state==="queued"||a.state==="working"){ goTo(a, deskSeat(a), true); say(a, "бегу работать!", 3); }
+        else { say(a, "вернулся " + (a.errand==="за пиццей"?"с пиццей 🍕":"!"), 4); a.wait = 1; goTo(a, rnd(SPOTS.kitchen), false); } } } }
+}
+function drawCar(t){
+  if (car.state==="away") return;
+  const x = car.x, y = CAR_Y, moving = car.state!=="parked";
+  R(x-17,y-9,34,13,"#1a1424"); R(x-16,y-6,32,8,car.color); R(x-11,y-9.5,20,5,car.color);
+  R(x-9,y-8.5,7,3.5,"#bfe6ff"); R(x-1,y-8.5,7,3.5,"#bfe6ff"); R(x-16,y-6,32,1,"#e86a5a");
+  R(x+14,y-4,2,2,"#fff3a8"); R(x-16,y-4,1.5,2,"#ff4b4b");
+  const sp = moving ? Math.floor(t*12)%2 : 0;
+  for (const wx of [x-10,x+9]){ R(wx-3,y+1,6,4,"#111"); R(wx-1.5+sp*.5,y+2,2,2,"#777"); }
+  if (car.driver && moving){ R(x-7,y-8,3,3,"#f3c9a4"); }
+  if (moving && Math.floor(t*8)%2) R(x-20,y-1,3,2,"rgba(200,200,200,.6)");
+}
+let last = performance.now();
+function tick(now){
+  const dt = Math.min(.1,(now-last)/1000); last = now; const t = now/1000;
+  for (const a of Object.values(actors)) a.load = a.k==="director" ? 0 : loadOf(a.k);
+  const busy = Object.values(actors).filter(a=>a.k!=="director" && a.state==="working");
+  const orch = busy.length>=2 && busy.every(a=>a.load>=2);
+  if (orch !== orchestra){ orchestra = orch; renderPanel();
+    if (orch){ busy.forEach((a,i)=>{ goTo(a, PIT[i%PIT.length], false); say(a, "в оркестр!", 3); });
+      goTo(actors.director, PODIUM, false); say(actors.director, "Оркестр, играем!", 5); }
+    else busy.forEach(a=>{ goTo(a, deskSeat(a), true); }); }
+  for (const a of Object.values(actors)){
+    a.mood = moodOf(a);
+    a.playing = !a.path.length && ((a.state==="working" && a.load>=2) || (a.k==="director" && orchestra));
+    if (a.playing && a.k!=="director" && a.bubbleT>=999 && !String(a.bubble).startsWith("играю")) say(a, (a.load>=3?"играю изо всех сил: ":"играю на ") + INST[a.p.inst]);
+  }
+  for (const n of notes){ n.x += n.vx*dt; n.y += n.vy*dt; n.life -= dt; }
+  for (const a of Object.values(actors)){ for (const f of ["blush","praised","ashamed","angry","shake"]) if (a[f]>0) a[f] -= dt; }
+  notes = notes.filter(n=>n.life>0).slice(-80);
+  carTick(dt);
+  for (const a of Object.values(actors)){
+    if (a.hidden) continue;
+    if (a.path.length){ const [tx,ty] = a.path[0], dx=tx-a.x, dy=ty-a.y, d=Math.hypot(dx,dy), v=34*dt;
+      if (d<=v){ a.x=tx; a.y=ty; a.path.shift(); } else { a.x+=dx/d*v; a.y+=dy/d*v; } continue; }
+    if (a.bubbleT<999){ a.bubbleT-=dt; if (a.bubbleT<=0) a.bubble=""; }
+    if (a.toCar){ a.toCar = false;
+      if (car.state==="parked"){ a.hidden = true; car.driver = a.k; car.state = "out"; car.away = 18 + Math.random()*25; a.bubble = ""; continue; }
+      a.wait = 0; }
+    a.wait -= dt;
+    if (a.k==="director" && orchestra){ if (a.at!==PODIUM) goTo(a, PODIUM, false); continue; }
+    if (a.k==="director" && kissTick(a, dt)) continue;
+    if (a.k==="director" && directorTick(a)) continue;
+    if (a.state==="idle" && a.wait<=0) wander(a);
+    if ((a.state==="done"||a.state==="error") && a.wait<=0){ a.state="idle"; goTo(a, rnd(SPOTS.kitchen), false); say(a,"заслужил кофе ☕",4); a.wait=6; }
+  }
+  draw(t); requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+
+// ---------- табло ----------
+const $ = id => document.getElementById(id);
+function esc(s){ return String(s??"").replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function renderPanel(){
+  $("phase").textContent = orchestra ? "Тяжело всем — играет оркестр, дирижирует Клим Андреевич" : (PH[office.phase] || "");
+  $("task").innerHTML = office.task ? `Задача: <b>${esc(office.task)}</b>` + (office.approval ? ` · ждёт «утверждаю»: ${esc(office.approval)}` : "") : "Задачи нет — сотрудники гуляют по офису.";
+  const rows = [["director", {state: office.director==="idle"?"idle":"working", model:"Claude", sub: {planning:"составляет план",watching:"следит за работой",reviewing:"проверяет",waiting_approval:"ждёт вашего «утверждаю»"}[office.director]||""}]]
+    .concat(Object.keys(PEOPLE).filter(k=>k!=="director").map(k=>[k, office.agents[k] || {state: actors[k].state}]));
+  $("ppl").innerHTML = rows.map(([k,a])=>{ const p = PEOPLE[k], st = a.state||"idle";
+    const brand = p.name + (a.model ? ` · ${short(a.model.split("/").pop(),22)}` : "") + (a.substitute ? " (замена)" : "");
+    const ac = actors[k], heavy = ac && ac.hidden ? ` · уехал ${ac.errand} 🚗` : ac && ac.load>=2 ? ` · играет на ${INST[p.inst]||"палочке"}` : "";
+    return `<li><span class="dot" style="background:${p.c}"></span><span class="nm">${ac?FACE[ac.mood]||"":""} ${esc(p.persona)}${esc(heavy)}<small>${esc(brand)}${a.sub? " — "+esc(short(a.sub,60)):""}</small></span><span class="st ${esc(st)}">${esc(k==="director"&&office.director!=="idle"?"на месте":ST[st]||st)}</span></li>`; }).join("");
+  const ev = (office.events||[]).slice(-30).reverse();
+  $("feed").innerHTML = ev.length ? ev.map(e=>{ const who = PEOPLE[e.who] ? PEOPLE[e.who].persona.split(" ")[1] : e.who;
+    return `<li><span class="t">${esc(Math.round(e.t))}с</span><b>${esc(who)}</b> ${esc(e.what)}</li>`; }).join("") : "<li>Пока тихо.</li>";
+}
+function applyOffice(o){
+  const prev = office; office = Object.assign({phase:"idle",director:"idle",agents:{},events:[]}, o);
+  if (office.updated) clockSkew = office.updated - Date.now()/1000;
+  for (const k of Object.keys(PEOPLE)) if (k!=="director"){ const a = office.agents[k];
+    applyState(k, a ? (a.state==="off"?"off":a.state) : (k==="antigravity"?"off":"idle"), a && a.sub); }
+  renderPanel(); notify(prev, office);
+}
+renderPanel();
+setInterval(renderPanel, 2000);
+
+// ---------- пример ----------
+let demoTimers = [];
+function demo(){
+  demoTimers.forEach(clearTimeout); demoTimers = [];
+  const base = {task:"Аудит кнопок Telegram-бота", agents:{}, events:[]};
+  const A = (k,state,sub,ago)=>({...base.agents[k]={state,sub,since: state==="working" ? Math.round(Date.now()/1000-(ago||0)) : undefined,model:{deepseek:"DeepSeek-V3",kimi:"gpt-4.1",qwen:"mistral-medium",hermes:"Llama-3.3-70B",codex:"gpt-5-mini"}[k],substitute:["kimi","qwen","hermes"].includes(k)}});
+  ["deepseek","kimi","qwen","hermes","codex"].forEach(k=>A(k,"idle",""));
+  const ev = (t,who,what)=>base.events.push({t,who,what});
+  const steps = [
+    [0, ()=>{ ev(0,"director","получил задачу"); return {phase:"plan",director:"planning"}; }],
+    [4, ()=>{ ev(4,"director","план: Михайловна собирает кнопки, Олегович делает таблицу, Сергеевич — команды");
+      A("kimi","working","список всех кнопок и подменю"); A("codex","queued","таблица «было → стало»"); A("deepseek","working","список команд бота");
+      return {phase:"work",director:"watching"}; }],
+    [10,()=>{ A("deepseek","done",""); ev(10,"deepseek","готово"); A("codex","working","таблица «было → стало»"); return {}; }],
+    [14,()=>{ A("kimi","working","список всех кнопок и подменю",50); ev(14,"kimi","задача тяжёлая — достала скрипку"); return {}; }],
+    [20,()=>{ A("codex","working","таблица «было → стало»",60); A("qwen","working","сверка с кодом",55); ev(20,"director","всем тяжело — собирает оркестр"); return {}; }],
+    [32,()=>{ A("kimi","done",""); A("qwen","done",""); ev(32,"kimi","готово"); A("codex","limit","таблица «было → стало»"); ev(32,"codex","лимит"); A("hermes","working","доделывает таблицу за Олеговича"); return {}; }],
+    [38,()=>{ A("hermes","done",""); ev(38,"hermes","готово"); ev(38,"director","проверяет результаты (5)"); return {phase:"review",director:"reviewing"}; }],
+    [43,()=>{ ev(43,"director","ответ готов — ждёт «утверждаю»"); return {phase:"done",director:"waiting_approval",approval:"перенести «Темы» и «Серверы» в «⚙️ Ещё»"}; }],
+    [58,()=>{ ["deepseek","kimi","qwen","hermes","codex"].forEach(k=>A(k,"idle","")); return {phase:"idle",director:"idle",task:"",approval:""}; }]
+  ];
+  const cur = {};
+  for (const [s,f] of steps) demoTimers.push(setTimeout(()=>{ const o=Object.assign(cur, f()); applyOffice({...base, updated: Math.round(Date.now()/1000), ...o, agents:{...base.agents}, events:[...base.events]}); }, s*1000));
+}
+$("demo").onclick = demo;
+
+// ---------- приложение Windows: живые статусы из gist ----------
+let desk = null, etag = "", gist = "";
+try { gist = localStorage.getItem("office-gist") || GIST_DEFAULT; } catch(e){ gist = GIST_DEFAULT; }
+$("gid").value = gist;
+$("gid").onchange = () => { gist = $("gid").value.trim().replace(/^.*\//,""); try{ localStorage.setItem("office-gist", gist); }catch(e){} etag=""; poll(); };
+function curl(args){
+  return new Promise((ok,bad)=>{ let out = ""; const pr = desk.childProcess.spawn("curl.exe", args);
+    pr.stdout.on("data", d=>out+=d); pr.on("error", bad); pr.on("close", ()=>ok(out)); });
+}
+// в Telegram и на обычном сайте (не в Claude) статусы читаются из gist напрямую
+const WEB = !window.claude && /^https:$/.test(location.protocol);
+async function pollWeb(){
+  if (!gist) return;
+  try {
+    const h = {"Accept":"application/vnd.github+json"}; if (etag) h["If-None-Match"] = etag;
+    const r = await fetch("https://api.github.com/gists/" + encodeURIComponent(gist), {headers:h, cache:"no-store"});
+    const et = r.headers.get("etag"); if (et) etag = et;
+    if (r.status === 200){ const j = await r.json(), f = j.files && j.files["office.json"];
+      if (f && f.content){ applyOffice(JSON.parse(f.content)); $("conn").textContent = "на связи · " + new Date().toLocaleTimeString("ru-RU",{hour:"2-digit",minute:"2-digit"}); } }
+    else if (r.status === 304) $("conn").textContent = "на связи";
+    else $("conn").textContent = r.status===403 ? "лимит GitHub, подождите" : "gist ответил " + r.status;
+  } catch(e){ $("conn").textContent = "нет связи"; }
+}
+async function poll(){
+  if (WEB) return pollWeb();
+  if (!desk?.childProcess || !gist) return;
+  try {
+    const args = ["-s","-i","-H","User-Agent: agents-office","-H","Accept: application/vnd.github+json"];
+    if (etag) args.push("-H", "If-None-Match: " + etag);
+    const raw = await curl(args.concat(["https://api.github.com/gists/" + encodeURIComponent(gist)]));
+    const cut = raw.search(/\r?\n\r?\n(?=\{)/), head = cut>0 ? raw.slice(0,cut) : raw, body = cut>0 ? raw.slice(cut).trim() : "";
+    const code = (head.match(/^HTTP\/\S+\s+(\d+)/m)||[])[1];
+    const m = head.match(/^etag:\s*(.+)$/im); if (m) etag = m[1].trim();
+    if (code === "200"){ const j = JSON.parse(body), f = j.files && j.files["office.json"];
+      if (f && f.content){ applyOffice(JSON.parse(f.content)); $("conn").textContent = "на связи · " + new Date().toLocaleTimeString("ru-RU",{hour:"2-digit",minute:"2-digit"}); } }
+    else if (code === "304") $("conn").textContent = "на связи";
+    else $("conn").textContent = code ? "gist ответил " + code : "нет связи";
+  } catch(e){ $("conn").textContent = "нет связи"; }
+}
+let notifOk = false;
+function notify(a, b){
+  if (!desk?.notification || !notifOk) return;
+  let msg = "";
+  if (a.director!=="waiting_approval" && b.director==="waiting_approval") msg = `${b.director_name||"Директор"} ждёт «утверждаю»: ${short(b.approval,120)}`;
+  else if (a.phase!=="done" && b.phase==="done") msg = `Готово: ${short(b.task,150)}`;
+  else if (a.phase!=="error" && b.phase==="error") msg = `Сбой: ${short(b.task,150)}`;
+  if (msg) desk.notification.show({body: msg}).catch(()=>{});
+  if (desk.tray) desk.tray.set({icon: iconURL(16*2), iconIsTemplate:false, toolTip: short(PH[b.phase]+(b.task?": "+b.task:""),100), click:()=>desk.window.show()}).catch(()=>{});
+}
+function iconURL(n){
+  const c = document.createElement("canvas"); c.width=c.height=n; const x = c.getContext("2d"), u=n/16;
+  x.fillStyle="#2f6f73"; x.fillRect(0,0,n,n); x.fillStyle="#b98e5c"; x.fillRect(u,u*9,u*14,u*6);
+  [["#4d6bfe",3],["#d97757",8],["#10a37f",13]].forEach(([col,cx])=>{ x.fillStyle=col; x.fillRect((cx-2)*u,u*7,u*4,u*5); x.fillStyle="#f1c7a1"; x.fillRect((cx-1.5)*u,u*3,u*3,u*3); });
+  return c.toDataURL("image/png");
+}
+if (WEB){
+  const tg = window.Telegram && window.Telegram.WebApp;
+  if (tg){ try { tg.ready(); tg.expand(); tg.setHeaderColor && tg.setHeaderColor("#1d1726"); tg.setBackgroundColor && tg.setBackgroundColor("#1d1726"); } catch(e){} }
+  $("demo").textContent = "▶ Пример"; $("hint").textContent = "Статусы бота обновляются каждые несколько секунд.";
+  $("conn").textContent = "подключаюсь…"; poll();
+  setInterval(()=>{ if (document.visibilityState==="visible" && (office.phase!=="idle" || Date.now()%20000<5000)) poll(); }, 5000);
+}
+(async () => {
+  if (!window.claude?.use) return;
+  const d = await window.claude.use("desktop").catch(()=>null);
+  if (d?.childProcess){
+    desk = d; $("demo").textContent = "▶ Пример"; $("hint").textContent = "Приложение читает статусы бота каждые 5 секунд.";
+    d.app.dock.setIcon(iconURL(256)).catch(()=>{});
+    d.window.setOptions({width:1180, height:720, minWidth:640, minHeight:480}).catch(()=>{});
+    $("conn").textContent = gist ? "подключаюсь…" : "впишите ID gist";
+    document.body.addEventListener("click", async function once(){ document.body.removeEventListener("click", once);
+      try{ const st = await d.permissions.request(["full-access","notifications","menu-bar"]); notifOk = st.notifications==="granted"; poll(); }catch(e){} }, {once:true});
+    d.permissions.state().then(st=>{ notifOk = st.notifications==="granted"; if (st["full-access"]==="granted") poll(); else $("conn").textContent = "нажмите в окне, чтобы разрешить доступ"; }).catch(()=>{});
+    setInterval(()=>{ if (office.phase==="idle" ? Date.now()%20000<5000 : true) poll(); }, 5000);
+  } else if (d?.install){
+    const st = await d.install.state().catch(()=>"unavailable");
+    if (st==="available" || (st==="installed" && d.install.open)){ const b=$("inst"); b.hidden=false; b.textContent = st==="installed"?"Открыть приложение":"Установить как приложение";
+      const said = {installed:"Приложение установлено — найдите «Офис агентов» в меню «Пуск»", cancelled:"Установка отменена", unavailable:"Установка здесь недоступна", failed:"Не получилось установить", opened:"Открываю приложение…"};
+      b.onclick = async () => { b.disabled = true; b.textContent = "Жду ответа Claude…";
+        try { const r = await d.install[st==="installed"?"open":"request"](); $("hint").textContent = said[r] || ("Ответ: " + r);
+              const now = await d.install.state().catch(()=>""); b.textContent = now==="installed" ? "Открыть приложение" : "Установить как приложение";
+              if (now==="installed" && d.install.open) b.onclick = () => d.install.open().catch(e=>$("hint").textContent = "Не открылось: " + e.message); }
+        catch(e){ $("hint").textContent = "Ошибка установки: " + (e && e.message || e); b.textContent = "Установить как приложение"; }
+        b.disabled = false; }; }
+    else $("hint").textContent = "Установка как приложение: " + st + ". Живые статусы — только в приложении.";
+  }
+})();
+}
+</script>
+</body>
+</html>
