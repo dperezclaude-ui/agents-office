@@ -62,9 +62,17 @@ button,input{font:inherit;font-size:15px;border-radius:5px;border:2px solid var(
 button{cursor:pointer;font-family:"Pixelify Sans",monospace}button:hover{border-color:var(--acc)}
 button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 input{width:100%;margin:6px 0}
+textarea{width:100%;margin:8px 0;font:inherit;font-size:16px;border-radius:5px;border:2px solid var(--line);background:#3a3048;color:var(--ink);padding:10px 12px;resize:vertical;min-height:80px}
+textarea:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .note{font-size:13px;color:var(--mute);margin:6px 0 0}
 </style>
 <aside class="side">
+  <div class="card" id="taskcard"><h2>Задача команде</h2>
+    <label for="tasktext" class="note" style="margin:0">Опишите, что нужно сделать — Клим Андреевич раздаст агентам</label>
+    <textarea id="tasktext" rows="3" placeholder="Например: придумай 5 названий для компании по мониторингу заводов"></textarea>
+    <div class="btns"><button id="sendtask">🎼 Отправить команде</button></div>
+    <p class="note" id="taskhint"></p>
+  </div>
   <div class="card"><h2>Сотрудники</h2><ul class="ppl" id="ppl"></ul></div>
   <div class="card"><h2>Что происходит</h2><ul class="feed" id="feed"><li>Пока тихо.</li></ul></div>
   <div class="card"><h2>Связь с ботом</h2>
@@ -540,6 +548,27 @@ function applyOffice(o){
 }
 renderPanel();
 setInterval(renderPanel, 2000);
+
+
+// ---------- задача команде прямо из офиса ----------
+{
+  const tg = window.Telegram && window.Telegram.WebApp;
+  const canSend = !!(tg && tg.sendData && tg.initDataUnsafe && !tg.initDataUnsafe.query_id && tg.platform && tg.platform !== "unknown");
+  const hint = t => $("taskhint").textContent = t;
+  if (tg && !canSend) hint("Чтобы отправлять задачи отсюда, откройте офис кнопкой «🎼 Агенты» внизу чата с ботом.");
+  else if (!tg) hint("На компьютере: задача скопируется, откроется ваш бот — вставьте её (Ctrl+V) и отправьте.");
+  $("sendtask").onclick = async () => {
+    const text = $("tasktext").value.trim();
+    if (!text){ hint("Сначала напишите задачу."); $("tasktext").focus(); return; }
+    if (text.length > 3500){ hint("Слишком длинно для Telegram — сократите до 3500 знаков."); return; }
+    if (canSend){ try { tg.sendData(JSON.stringify({task: text})); return; } catch(e){ hint("Не получилось отправить: " + e.message); return; } }
+    try { await navigator.clipboard.writeText("/orch " + text); hint("Скопировано: «/orch …». Вставьте в чат с ботом и отправьте."); }
+    catch(e){ hint("Скопируйте вручную: /orch " + text); }
+    const bot = office.bot || (()=>{ try { return localStorage.getItem("office-bot") || ""; } catch(e){ return ""; } })();
+    if (bot){ try { localStorage.setItem("office-bot", bot); } catch(e){}
+      const a = document.createElement("a"); a.href = "https://t.me/" + encodeURIComponent(bot); a.target = "_blank"; a.rel = "noopener"; document.body.appendChild(a); a.click(); a.remove(); }
+  };
+}
 
 // ---------- пример ----------
 let demoTimers = [];
