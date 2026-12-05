@@ -109,8 +109,13 @@ const ROOM = {hall:[100,64], lounge:[262,48], kitchen:[236,150], wc:[298,150], m
 const DOOR = {hl:[200,46], hm:[100,124], lk:[236,92], kw:[272,150], mk:[200,160], ent:[188,199]};
 const LINKS = [["hall","hl","lounge"],["hall","hm","meet"],["lounge","lk","kitchen"],["kitchen","kw","wc"],["meet","mk","kitchen"],["meet","ent","street"]];
 // машина у входа: любой свободный сотрудник может уехать по делам и вернуться
-const CAR_PARK = 150, CAR_Y = 222, CAR_DOOR = [158,210];
-const car = {x:CAR_PARK, state:"parked", driver:null, away:0, color:"#c0392b"};
+const CAR_Y = 222;
+// общая машина офиса и личный кроссовер Лины (Nissan X-Trail T32, перламутрово-белый)
+const CARS = [
+  {park:150, door:[158,210], x:150, state:"parked", driver:null, away:0, color:"#c0392b", owner:null},
+  {park:252, door:[262,210], x:252, state:"parked", driver:null, away:0, color:"#ece8df", owner:"lina", suv:1, plate:"ЛИНА"}];
+const car = CARS[0];
+const carOf = a => CARS.find(c => c.owner === a.k) || CARS.find(c => !c.owner);
 const ERRANDS = ["в банк","на почту","за пиццей","к клиенту","в налоговую","за запчастями","на завод","за круассанами"];
 const ARMCH = [[219,80],[273,80]], STOOLS = [[214,143],[230,143],[246,143]], PRINTER = [191,120], AQUA = [294,62], COFFEE = [214,113];
 const SPOTS = {lounge:[[222,34],[238,34],[254,34],ARMCH[0],ARMCH[1],AQUA,[300,30]], kitchen:[COFFEE,STOOLS[0],STOOLS[1],STOOLS[2],[232,172],[248,172]],
@@ -153,8 +158,10 @@ function say(a, text, secs){ a.bubble = text; a.bubbleT = secs || 999; }
 const DANCE_SPOTS = [[262,58],[100,165],[150,112]];
 function wander(a){
   if (a.p.dress && Math.random() < .3){ goTo(a, rnd(DANCE_SPOTS), false); a.toDance = true; a.wait = 12; say(a, "хочется потанцевать 💃", 3); return; }
-  if (car.state==="parked" && Math.random() < .07 && !kissTarget(a)){        // по делам на машине
-    a.errand = rnd(ERRANDS); goTo(a, CAR_DOOR, false); say(a, "поеду " + a.errand + " 🚗", 4); a.toCar = true; return; }
+  const myCar = carOf(a);
+  if (myCar.state==="parked" && Math.random() < (myCar.owner ? .12 : .07) && !kissTarget(a)){        // по делам на машине
+    a.errand = rnd(myCar.owner ? ["в салон красоты","за платьем","на йогу","в кофейню","на встречу с клиентом"] : ERRANDS);
+    goTo(a, myCar.door, false); say(a, "поеду " + a.errand + (myCar.suv ? " на своём X-Trail 🚙" : " 🚗"), 4); a.toCar = true; return; }
   const r = Math.random(); let spot, sit = false;
   if (r < .12 && !wcBusy) spot = SPOTS.wc[0];
   else if (r < .45) spot = rnd(SPOTS.lounge);
@@ -170,7 +177,7 @@ function kissTarget(a){ return actors.director && actors.director.kissing && act
 function applyState(k, st, sub){
   const a = actors[k]; if (!a) return;
   if (a.hidden || a.toCar){                      // уехал или садится в машину — позовём обратно
-    a.state = st; a.rs = st; a.sub = sub || ""; if (st!=="idle" && st!=="off"){ a.toCar = false; car.away = Math.min(car.away, 1); if (!a.hidden) goTo(a, deskSeat(a), true); } return; }
+    a.state = st; a.rs = st; a.sub = sub || ""; if (st!=="idle" && st!=="off"){ a.toCar = false; const c = carOf(a); c.away = Math.min(c.away, 1); if (!a.hidden) goTo(a, deskSeat(a), true); } return; }
   if (st === a.rs && (sub||"") === a.sub) return;      // ничего не изменилось
   const prev = a.rs; a.rs = st; a.state = st; a.sub = sub || ""; if (st !== "idle") a.dancing = 0;
   if (st === prev) return;
@@ -282,6 +289,11 @@ function drawRooms(t){
   for (let y=92;y<200;y+=8) for (let x=200;x<272;x+=8) R(x,y,8,8,((x+y)/8)%2?"#e9e1cf":"#cfc5ae"); // кухня
   for (let y=92;y<200;y+=6) for (let x=272;x<320;x+=6) R(x,y,6,6,((x+y)/6)%2?"#bfe0ea":"#a9d2df"); // туалет
   for (let y=124;y<200;y+=8) for (let x=0;x<200;x+=8) R(x,y,8,8,(x+y)%16?"#7a5236":"#744e33"); // переговорная
+  R(212,56,74,30,"#8e3b46"); R(214,58,70,26,"#a8475a"); for (let x=216;x<284;x+=6) R(x,58,1,26,"#9a4152");   // ковёр у ТВ
+  R(10,64,140,12,"#5d6f8c"); R(11,65,138,10,"#6b7fa0");                                                       // дорожка в зале
+  R(40,158,120,30,"#4a3326"); R(42,160,116,26,"#5c4030");                                                   // ковёр переговорной
+  // плинтусы
+  R(3,3,196,1,"#a07850"); R(202,3,115,1,"#25595c"); R(3,126,196,1,"#5a3a24"); R(202,94,69,1,"#bfb39a");
   const wall = "#3b2f52";
   // улица: тротуар, дорога с разметкой, фонари, деревья
   R(0,200,320,12,"#9a96a3"); for (let x=0;x<320;x+=10) R(x,200,1,12,"#8a8693");
@@ -296,6 +308,11 @@ function drawRooms(t){
   R(0,123,92,3,wall); R(108,123,92,3,wall);                                  // зал / переговорная
   R(200,91,28,3,wall); R(244,91,76,3,wall);                                  // отдых / кухня
   R(271,92,3,50,wall); R(271,158,3,42,wall);                                 // кухня / туалет
+  const top = "#5c4a7c";                                                       // светлая верхняя грань стен
+  for (const [x,y,w,h] of [[0,0,320,1],[0,197,180,1],[196,197,124,1],[199,0,1,38],[199,54,1,98],[199,168,1,32],
+                           [0,123,92,1],[108,123,92,1],[200,91,28,1],[244,91,76,1],[271,92,1,50],[271,158,1,42]]) R(x,y,w,h,top);
+  for (let x=14;x<190;x+=34){ R(x,0.6,16,1.8,"#9fd3ff"); R(x+7.5,0.6,1,1.8,"#3b2f52"); }                     // окна зала
+  for (let x=210;x<280;x+=34) R(x,0.6,14,1.8,"#9fd3ff");
   // отдых: диван, телевизор, окно, аквариум, два кресла, растение
   R(212,16,56,20,"#1a1424"); R(213,17,54,7,"#7d3c98"); R(213,23,54,11,"#9b59b6"); R(213,23,54,1,"#b57bcc"); R(213,17,4,17,"#6c2f86"); R(263,17,4,17,"#6c2f86");
   R(284,3,30,6,"#1a1424"); R(285,4,28,4,"#9fd3ff"); R(298,4,1,4,"#1a1424");
@@ -324,8 +341,53 @@ function drawRooms(t){
   R(195,108,1.5,1,(Math.floor(t*2)%2)?"#5fd38d":"#1f4a32");
   const printing = Object.values(actors).some(a=>a.at===PRINTER && !a.path.length);
   if (printing){ const pl = (t*3)%3; R(188.5,111+pl,7,2.5,"#ffffff"); R(189,111.5+pl,4,.5,"#9aa3b0"); }
-  // переговорная: доска, стол
-  R(40,130,120,22,"#f4f1ea"); R(40,130,120,2,"#999"); if (!orchestra) R(60,166,80,14,"#5a3a24");
+  // переговорная: доска с записями, стол со стульями, растение
+  R(39,129,122,24,"#1a1424"); R(40,130,120,22,"#f4f1ea"); R(40,130,120,2,"#999");
+  R(44,135,30,1,"#2f6fd0"); R(44,138,22,1,"#2f6fd0"); R(130,134,24,1,"#d0302f"); R(130,137,16,1,"#d0302f"); R(140,142,14,6,"#5fd38d"); R(141,143,4,4,"#3f9a5c");
+  if (!orchestra){ R(59,165,82,16,"#1a1424"); R(60,166,80,14,"#5a3a24"); R(60,166,80,1.5,"#7a5236");
+    for (let cx=66;cx<140;cx+=14){ R(cx,161.5,6,3,"#2f3046"); R(cx,181.5,6,3,"#2f3046"); } }
+  R(188,128,9,12,"#1a1424"); R(189,133,7,6,"#8e5b3a"); R(188,126,9,7,"#3c8d3c"); R(190,124,5,4,"#58b058");
+  // зал: книжный шкаф, растения, часы, кулер
+  R(3,8,6,30,"#1a1424"); R(3.5,8.5,5,29,"#7a5234"); for (let yy=11;yy<36;yy+=6){ R(4,yy,4,4,["#c0392b","#2f6fd0","#f1c40f","#5fd38d","#9b59b6"][(yy/6|0)%5]); R(3.5,yy+4,5,1,"#5a3a24"); }
+  for (const [px,py] of [[192,14],[8,54]]){ R(px-4,py-2,9,10,"#1a1424"); R(px-3,py+2,7,5,"#b0673a"); R(px-4,py-5,9,7,"#3c8d3c"); R(px-2,py-7,5,4,"#58b058"); }
+  { const cx=150, cy=8; R(cx-4,cy-4,8,8,"#1a1424"); R(cx-3.5,cy-3.5,7,7,"#f4f1ea"); const h = (Date.now()/1000/3600)%12/12*Math.PI*2, mi = (Date.now()/1000/60)%60/60*Math.PI*2;
+    for (let i=0;i<3;i+=.5){ R(cx+Math.sin(mi)*i-.3,cy-Math.cos(mi)*i-.3,.6,.6,"#1a1424"); } for (let i=0;i<2;i+=.5){ R(cx+Math.sin(h)*i-.4,cy-Math.cos(h)*i-.4,.8,.8,"#c0392b"); } }
+  R(118,6,7,12,"#1a1424"); R(119,10,5,7,"#e8eef0"); R(119.5,6.5,4,4,"#7fc8ff");                                  // кулер
+  // отдых: торшер и книжная полка
+  R(205,52,2,14,"#2a2833"); R(202,48,8,5,(Math.floor(t*.3)%9)?"#ffe59a":"#fff2c0"); R(201,65,10,2,"#2a2833");
+  // кухня: мойка и шкафчики
+  R(229,95,19,9,"#1a1424"); R(230,96,17,7,"#b9c4c8"); R(233,97.5,10,4,"#8fa0a8"); R(237,95,2,3,"#d8d4df");
+  // туалет: раковина и зеркало
+  R(298,100,14,7,"#1a1424"); R(299,101,12,5,"#f4f1ea"); R(302,102,6,3,"#cfe3ea");
+  // улица: пешеходный переход и почтовый ящик
+  for (let x=178;x<198;x+=4) R(x,214,2.5,22,"#e8e4dc");
+  R(209,201,5,8,"#1a1424"); R(209.5,201.5,4,7,"#2f6fd0"); R(210,203,3,1,"#ffd23f");
+}
+// двери: открываются, когда рядом кто-то проходит (в туалете — «занято»)
+const DOORS = [
+  {k:"hl", x:200.5, y:38, len:16, vert:1}, {k:"mk", x:200.5, y:152, len:16, vert:1}, {k:"kw", x:272.5, y:142, len:16, vert:1, wc:1},
+  {k:"hm", x:92, y:124.5, len:16, vert:0}, {k:"lk", x:228, y:92.5, len:16, vert:0}, {k:"ent", x:180, y:198.5, len:16, vert:0, glass:1}];
+for (const d of DOORS) d.open = 0;
+function doorTick(dt){
+  for (const d of DOORS){
+    const cx = d.vert ? d.x : d.x + d.len/2, cy = d.vert ? d.y + d.len/2 : d.y;
+    const near = Object.values(actors).some(a => !a.hidden && a.path.length && Math.hypot(a.x-cx, a.y-cy) < 14);
+    d.open = Math.max(0, Math.min(1, d.open + (near ? 4 : -2.5)*dt));
+  }
+}
+function drawDoors(){
+  for (const d of DOORS){
+    const ang = d.open * Math.PI/2 * 0.92, col = d.glass ? "#bfe6ff" : d.wc ? "#d8e6ee" : "#9a6a3e", edge = d.glass ? "#6a8aa0" : "#5a3a24";
+    if (d.open < .02){                      // закрыта
+      if (d.vert){ R(d.x-1,d.y,2,d.len,"#1a1424"); R(d.x-.6,d.y+.4,1.2,d.len-.8,col); R(d.x+.2,d.y+d.len*.75,.8,.8,"#f5d36a"); }
+      else { R(d.x,d.y-1,d.len,2,"#1a1424"); R(d.x+.4,d.y-.6,d.len-.8,1.2,col); R(d.x+d.len*.75,d.y-.2,.8,.8,"#f5d36a"); }
+      continue; }
+    for (let i=0;i<=d.len;i+=0.6){          // открывается: полотно поворачивается на петлях
+      const px = d.vert ? d.x + Math.sin(ang)*i : d.x + Math.cos(ang)*i, py = d.vert ? d.y + Math.cos(ang)*i : d.y + Math.sin(ang)*i;
+      R(px-.9,py-.9,1.8,1.8,edge); R(px-.5,py-.5,1,1,col); }
+    if (d.vert) R(d.x-1.5,d.y-1,3,2,"#1a1424"); else R(d.x-1,d.y-1.5,2,3,"#1a1424");     // петля
+  }
+  const wc = DOORS.find(d=>d.wc); if (wcBusy){ R(wc.x+2,wc.y-5,5,3,"#1a1424"); R(wc.x+2.5,wc.y-4.5,4,2,"#e74c3c"); }
 }
 function drawDesk(x,y,on,glow){
   R(x-12,y-2,24,9,"#1a1424"); R(x-11.67,y-1.67,23.33,8.33,"#7a5434"); R(x-11.67,y-1.67,23.33,1.67,"#9a7048");
@@ -427,7 +489,7 @@ function drawLady(a,t,dance,skin,typing,arm,step){
   F(4,-52,3,14,"#e7b58f");
   const ey = -46;
   if (m==="sleep"||m==="shy"||dance){ F(-5,ey+1,4,1,"#2a1a1a"); F(1,ey+1,4,1,"#2a1a1a"); }
-  else { F(-5,ey-1,4,3,"#ffffff"); F(1,ey-1,4,3,"#ffffff"); F(-4,ey-1,2,3,"#2e7d32"); F(2,ey-1,2,3,"#2e7d32"); }
+  else { F(-5,ey-1,4,3,"#ffffff"); F(1,ey-1,4,3,"#ffffff"); F(-4,ey-1,2,3,"#aeb8c0"); F(2,ey-1,2,3,"#aeb8c0"); F(-3,ey,1,1,"#3a4148"); F(3,ey,1,1,"#3a4148"); }
   F(-6,ey-2,1,1,"#1a1424"); F(5,ey-2,1,1,"#1a1424"); F(-5,ey-3,4,1,"#b3401f"); F(1,ey-3,4,1,"#b3401f");
   F(-5,-42,1,1,"#f0a58a"); F(4,-42,1,1,"#f0a58a");           // веснушки
   if (m==="sad"||m==="sweat"){ F(-2,-40,4,1,"#d0304a"); F(-3,-39,1,1,"#d0304a"); F(2,-39,1,1,"#d0304a"); }
@@ -464,7 +526,7 @@ function draw(t){
   drawRooms(t);
   const items = [];
   for (const a of Object.values(actors)) if (!a.hidden) items.push({y:a.y, f:()=>drawPerson(a,t)});
-  items.push({y:CAR_Y+4, f:()=>drawCar(t)});
+  for (const c of CARS) items.push({y:CAR_Y+4, f:()=>drawCar(c,t)});
   for (const a of Object.values(actors)){ const [dx,dy]=a.p.desk, on = a.state==="working"||a.state==="queued"||(a.k==="director"&&office.director!=="idle");
     items.push({y:dy+3, f:()=>drawDesk(dx,dy,on, Math.floor(t*3)%2)}); }
   if (orchestra){ for (const [sx,sy] of PIT) R(sx-5,sy-2,10,3,"#3b2f52"); R(PODIUM[0]-7,PODIUM[1]-1,14,4,"#8e1f3a"); }
@@ -474,7 +536,7 @@ function draw(t){
     else if (n.heart){ R(n.x,n.y,1,1,"#ff4f7b"); R(n.x+1.33,n.y,1,1,"#ff4f7b"); R(n.x-.33,n.y+.67,3,1,"#ff4f7b"); R(n.x+.33,n.y+1.67,1.67,.67,"#ff4f7b"); }
     else { R(n.x,n.y,2,2,n.c); R(n.x+1.33,n.y-4,.67,4,n.c); R(n.x+1.33,n.y-4,2,.67,n.c); }
     g.globalAlpha = 1; }
-  if (wcBusy){ R(276,140,6,6,"#e74c3c"); }
+  drawDoors();
   ctx.drawImage(off,0,0);
   const s = cw/W;
   ctx.textAlign = "center"; ctx.textBaseline = "bottom";
@@ -509,24 +571,42 @@ function draw(t){
     ctx.fillText(short(office.task,48), 100*s, 146*s); }
 }
 function carTick(dt){
-  if (car.state==="out"){ car.x += 60*dt; if (car.x > W+30){ car.state = "away"; } }
-  else if (car.state==="away"){ car.away -= dt; if (car.away <= 0){ car.state = "in"; car.x = -40; } }
-  else if (car.state==="in"){ car.x = Math.min(CAR_PARK, car.x + 60*dt); if (car.x >= CAR_PARK){ car.state = "parked";
+  for (const car of CARS){
+  if (car.state==="out"){ car.x += 60*dt; if (car.x > W+40){ car.state = "away"; } }
+  else if (car.state==="away"){ car.away -= dt; if (car.away <= 0){ car.state = "in"; car.x = -45; } }
+  else if (car.state==="in"){ car.x = Math.min(car.park, car.x + 60*dt); if (car.x >= car.park){ car.state = "parked";
       const a = actors[car.driver]; car.driver = null;
-      if (a){ a.hidden = false; a.x = CAR_DOOR[0]; a.y = CAR_DOOR[1]; a.at = null;
+      if (a){ a.hidden = false; a.x = car.door[0]; a.y = car.door[1]; a.at = null;
         if (a.state==="queued"||a.state==="working"){ goTo(a, deskSeat(a), true); say(a, "бегу работать!", 3); }
-        else { say(a, "вернулся " + (a.errand==="за пиццей"?"с пиццей 🍕":"!"), 4); a.wait = 1; goTo(a, rnd(SPOTS.kitchen), false); } } } }
+        else { say(a, a.p.girl ? "я вернулась! ✨" : "вернулся " + (a.errand==="за пиццей"?"с пиццей 🍕":"!"), 4); a.wait = 1; goTo(a, rnd(SPOTS.kitchen), false); } } } }
+  }
 }
-function drawCar(t){
+function drawCar(car,t){
   if (car.state==="away") return;
-  const x = car.x, y = CAR_Y, moving = car.state!=="parked";
-  R(x-17,y-9,34,13,"#1a1424"); R(x-16,y-6,32,8,car.color); R(x-11,y-9.5,20,5,car.color);
-  R(x-9,y-8.5,7,3.5,"#bfe6ff"); R(x-1,y-8.5,7,3.5,"#bfe6ff"); R(x-16,y-6,32,1,"#e86a5a");
-  R(x+14,y-4,2,2,"#fff3a8"); R(x-16,y-4,1.5,2,"#ff4b4b");
+  const x = car.x, y = CAR_Y, moving = car.state!=="parked", c = car.color;
   const sp = moving ? Math.floor(t*12)%2 : 0;
-  for (const wx of [x-10,x+9]){ R(wx-3,y+1,6,4,"#111"); R(wx-1.5+sp*.5,y+2,2,2,"#777"); }
-  if (car.driver && moving){ R(x-7,y-8,3,3,"#f3c9a4"); }
-  if (moving && Math.floor(t*8)%2) R(x-20,y-1,3,2,"rgba(200,200,200,.6)");
+  if (car.suv){        // кроссовер X-Trail: высокий кузов, наклонные стойки, рейлинги, чёрные арки и пороги
+    const O = "#1a1424";
+    R(x-20,y-9,40,12,O); R(x-15,y-15.5,26,7,O); R(x+10,y-12.5,5,4,O); R(x-17,y-13.5,3,5,O);   // контур
+    R(x-19,y-8,38,9,c); R(x-19,y-8,38,1,"#ffffff");                                         // кузов
+    R(x-14,y-14.5,24,6.5,c); R(x+10,y-11.5,4,3.5,c); R(x-16,y-12.5,2,4.5,c);                 // салон со скосами
+    R(x-13,y-15.5,22,1,"#2a2833");                                                           // рейлинги
+    R(x-15.5,y-12,2,3,"#7fb0d0"); R(x-12.5,y-13.5,8,4.5,"#9fc9e6"); R(x-3.5,y-13.5,8,4.5,"#9fc9e6");
+    R(x+5.5,y-13.5,4.5,4.5,"#9fc9e6"); R(x+10,y-11,3,2.5,"#7fb0d0");                       // стёкла
+    R(x-19,y-0.5,38,1.5,"#2a2833");                                                          // чёрные пороги
+    R(x+16,y-6.5,3,3,"#c9ced4"); R(x+16.5,y-7.5,2.5,1,"#fff3a8"); R(x-19,y-6.5,1.5,3,"#ff4b4b");
+    R(x-4,y-8,0.6,7,"#c9c4b8"); R(x+5,y-6,2,0.6,"#9aa3b0");                                 // дверь и ручка
+    for (const wx of [x-12,x+11]){ R(wx-4.5,y-2,9,3,O); R(wx-4,y,8,5,"#111"); R(wx-2+sp*.5,y+1,3,3,"#8a8f96"); }
+    R(x-6,y-0.5,10,2.5,O); R(x-5.5,y,9,1.5,"#f4f1ea");                                     // номер
+    if (car.driver && moving) R(x+3,y-13,3,3,"#e2552a");                                    // рыжая за рулём
+  } else {
+    R(x-17,y-9,34,13,"#1a1424"); R(x-16,y-6,32,8,c); R(x-11,y-9.5,20,5,c);
+    R(x-9,y-8.5,7,3.5,"#bfe6ff"); R(x-1,y-8.5,7,3.5,"#bfe6ff"); R(x-16,y-6,32,1,"#e86a5a");
+    R(x+14,y-4,2,2,"#fff3a8"); R(x-16,y-4,1.5,2,"#ff4b4b");
+    for (const wx of [x-10,x+9]){ R(wx-3,y+1,6,4,"#111"); R(wx-1.5+sp*.5,y+2,2,2,"#777"); }
+    if (car.driver && moving){ R(x-7,y-8,3,3,"#f3c9a4"); }
+  }
+  if (moving && Math.floor(t*8)%2) R(x-(car.suv?23:20),y-1,3,2,"rgba(200,200,200,.6)");
 }
 let last = performance.now();
 function tick(now){
@@ -546,7 +626,7 @@ function tick(now){
   for (const n of notes){ n.x += n.vx*dt; n.y += n.vy*dt; n.life -= dt; }
   for (const a of Object.values(actors)){ for (const f of ["blush","praised","ashamed","angry","shake"]) if (a[f]>0) a[f] -= dt; }
   notes = notes.filter(n=>n.life>0).slice(-80);
-  carTick(dt);
+  carTick(dt); doorTick(dt);
   for (const a of Object.values(actors)){
     if (a.hidden) continue;
     if (a.path.length){ const [tx,ty] = a.path[0], dx=tx-a.x, dy=ty-a.y, d=Math.hypot(dx,dy), v=34*dt;
@@ -557,6 +637,7 @@ function tick(now){
       if (fans.length) say(rnd(fans), rnd(["браво! 👏","Лина, огонь! 🔥","красиво! ✨"]), 4); }
     if (a.dancing > 0){ a.dancing -= dt; if (Math.random()<.06) notes.push({x:a.x-4+Math.random()*8, y:a.y-24, vx:(Math.random()-.5)*10, vy:-10, life:1.4, c:"#ffd23f"}); continue; }
     if (a.toCar){ a.toCar = false;
+      const car = carOf(a);
       if (car.state==="parked"){ a.hidden = true; car.driver = a.k; car.state = "out"; car.away = 18 + Math.random()*25; a.bubble = ""; continue; }
       a.wait = 0; }
     a.wait -= dt;
